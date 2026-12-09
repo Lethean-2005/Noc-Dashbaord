@@ -4,6 +4,8 @@ from importlib import import_module
 from app.services.notification_policy import notifications_enabled
 
 _SCHEDULER_OFFSET_MODULES = (
+    "app.services.incident.incident_site_incwo_scheduler",
+    "app.services.cell.cell_scheduler",
     "app.services.alarm.alarm_scheduler",
     "app.services.alarm.congestion_history_scheduler",
     "app.services.site.site_scheduler",
@@ -90,8 +92,6 @@ _BACKGROUND_JOBS = (
 )
 
 
-
-
 _ALERT_JOBS = (
     ("app.services.telegram.telegram_alert", "ALERT_INTERVAL_SECONDS", ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_IDS")),
     ("app.services.telegram.telegram_inc_wo_alert", "INC_WO_ALERT_INTERVAL_SECONDS", ("TELEGRAM_BOT_INC_WO_TOKEN", "TELEGRAM_CHAT_IDS_INC_WO")),
@@ -104,12 +104,41 @@ _ALERT_JOBS = (
 def configured_jobs(config):
     """Return enabled jobs without changing their existing intervals or gates."""
     jobs = list(_BACKGROUND_JOBS)
+    if config.get("CLICKHOUSE_ENABLED") and config.get("CLICKHOUSE_HOST"):
+        jobs.append(("app.services.cell.cell_scheduler", "CELL_SYNC_INTERVAL_SECONDS"))
     if not notifications_enabled(config):
         return [(module, key) for module, key in jobs
                 if module != "app.services.incident.site_down_24h_alert_scheduler"]
+    if config.get("INCIDENT_SITE_INCWO_ENABLED") and config.get("INCIDENT_SITE_INCWO_WEBHOOK_URL"):
+        jobs.append(("app.services.incident.incident_site_incwo_scheduler", "INCIDENT_SITE_INCWO_INTERVAL_SECONDS"))
     jobs.extend((module, key) for module, key, required in _ALERT_JOBS
                 if all(config.get(name) for name in required))
     return jobs
+
+
+def optional_job_configuration_issues(config, status):
+    """Detect enabled optional jobs missing from an already-running worker.
+
+    A live heartbeat alone does not prove the worker loaded newly enabled
+    Cells/incident settings. Return nonsecret diagnostics; never start jobs here.
+    """
+    modules = {module: key for module, key in configured_jobs(config)}
+    names = {
+        "app.services.cell.cell_scheduler": "cell-kpi-sync",
+        "app.services.incident.incident_site_incwo_scheduler": 'incident-site-incwo-alert',
+    }
+    issues = []
+    for module, name in names.items():
+        job = status.get("jobs", {}).get(name)
+        if module not in modules:
+            if job is not None:
+                issues.append(name + " is still running but is disabled in the current configuration")
+            continue
+        if job is None:
+            issues.append(name + " is enabled but missing from the running worker")
+        elif job.get("interval_seconds") != config[modules[module]]:
+            issues.append(name + " is running with a different configured interval")
+    return issues
 
 
 def start_worker_jobs(app):
@@ -120,5 +149,7 @@ def start_worker_jobs(app):
     for _, key in jobs:
         if app.config[key] <= 0:
             raise ValueError(f"{key} must be positive")
-    for module, key in jobs:
-        import_module(module).start(app, app.config[key])
+    # Validate the complete plan before starting any thread.
+    plan = [(module, app.config[key]) for module, key in jobs]
+    for module, interval in plan:
+        import_module(module).start(app, interval)

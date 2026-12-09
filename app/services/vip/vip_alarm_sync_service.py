@@ -22,6 +22,8 @@ trusted). OR, not AND: this only ever pulls a site IN, never excludes one
 the other system already includes.
 """
 
+from threading import Lock
+
 from app.repositories.ape_alarm.ape_alarm_cache_repository import ApeAlarmCacheRepository
 from app.repositories.site.site_cache_repository import SiteCacheRepository
 from app.repositories.vip.vip_alarm_cache_repository import VipAlarmCacheRepository
@@ -35,6 +37,7 @@ _VIP_ALARM_TABLE = "vip_alarm"
 _SITE_TABLE = "site_cache"
 _VIP_SITE_TABLE = "vip_site_cache"
 _VIP_TYPES = {"vip", "vvip"}
+_VIP_SYNC_LOCK = Lock()
 
 
 class VipAlarmSyncService:
@@ -51,6 +54,12 @@ class VipAlarmSyncService:
         self.vip_site_cache_repository = vip_site_cache_repository or VipSiteCacheRepository()
 
     def sync(self):
+        # Source-triggered rebuilds and the periodic fallback must not overwrite
+        # one another with snapshots read before the newer rebuild completed.
+        with _VIP_SYNC_LOCK:
+            return self._sync()
+
+    def _sync(self):
         """Rebuild vip_alarm from the already-synced ape_alarm cache table.
         Wrapped in try/except-per-step, same reasoning as every other sync
         service: this runs inside an infinite background loop, so any
@@ -96,12 +105,12 @@ class VipAlarmSyncService:
     @staticmethod
     def _is_vip_site(site_code, site_by_code, mssql_vip_type_by_code):
         site_code = site_code or ""
-        if (mssql_vip_type_by_code.get(site_code) or "").lower() in _VIP_TYPES:
+        if (mssql_vip_type_by_code.get(site_code) or "").strip().lower() in _VIP_TYPES:
             return True
         site = site_by_code.get(site_code)
         if not site:
             return False
-        return (site.get("site_strategic_type") or "").lower() in _VIP_TYPES
+        return (site.get("site_strategic_type") or "").strip().lower() in _VIP_TYPES
 
     @staticmethod
     def _normalize_row(row, site_by_code, mssql_vip_type_by_code):
@@ -114,9 +123,9 @@ class VipAlarmSyncService:
         site_code = row.get("site_code") or ""
         site = site_by_code.get(site_code) or {}
         strategic_type = site.get("site_strategic_type") or ""
-        if strategic_type.lower() not in _VIP_TYPES:
+        if strategic_type.strip().lower() not in _VIP_TYPES:
             mssql_type = mssql_vip_type_by_code.get(site_code) or ""
-            if mssql_type.lower() in _VIP_TYPES:
+            if mssql_type.strip().lower() in _VIP_TYPES:
                 strategic_type = mssql_type
         return {
             "alarm_numeric_id": row.get("alarm_numeric_id"),

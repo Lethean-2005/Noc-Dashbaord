@@ -1,14 +1,4 @@
-// "Card Layout" (navbar icon, see layouts/navbar.html) — pick a page
-// (Overall "/" or Custom "/reports/") from the dropdown, then Default
-// (fixed order) vs Custom for THAT page, independent of which page you're
-// currently viewing. Choosing Custom opens a bigger "Arrange Your Cards"
-// overlay showing every card on the CHOSEN page as a skeleton placeholder
-// (title + shimmer body) — fetched from that page if it isn't the one
-// you're on — draggable to reorder; saving persists the order for that
-// page and, if it's the page you're currently on, reorders it live too.
-// Cards are identified by their own .card-title text (stable regardless
-// of live badge counts) rather than needing a new id added to every card
-// in cards.html/reports/index.html.
+// Arrange Overall Dashboard cards; saved preferences remain keyed to its URL.
 (function () {
     // CARD_LAYOUT_RESET_VERSION (app/config.py, .env) — bumping this
     // config value (not this file) makes every existing saved key below
@@ -63,14 +53,14 @@
     }
 
     function applySavedOrderToLiveGrid(gridEl, path) {
-        const cards = Array.from(gridEl.children).map((el) => ({ title: cardTitle(el), element: el }));
+        const cards = Array.from(gridEl.children).filter(el => el.classList.contains('card')).map((el) => ({ title: cardTitle(el), element: el }));
         const ordered = applyOrderTo(cards, path);
         ordered.forEach((item) => gridEl.appendChild(item.element));
     }
 
     function applySavedHiddenToLiveGrid(gridEl, path) {
         const hidden = new Set(savedHiddenTitles(path));
-        Array.from(gridEl.children).forEach((el) => {
+        Array.from(gridEl.children).filter(el => el.classList.contains('card')).forEach((el) => {
             el.classList.toggle('card-hidden-by-user', hidden.has(cardTitle(el)));
         });
     }
@@ -82,7 +72,7 @@
         if (path === window.location.pathname) {
             const gridEl = grid();
             const list = gridEl
-                ? Array.from(gridEl.children).map((el) => ({
+                ? Array.from(gridEl.children).filter(el => el.classList.contains('card')).map((el) => ({
                     title: cardTitle(el),
                     isWide: el.classList.contains('card-wide'),
                     element: el,
@@ -97,7 +87,7 @@
                 const doc = new DOMParser().parseFromString(html, 'text/html');
                 const gridEl = doc.querySelector('.dashboard-grid');
                 const list = gridEl
-                    ? Array.from(gridEl.children).map((el) => ({
+                    ? Array.from(gridEl.children).filter(el => el.classList.contains('card')).map((el) => ({
                         title: cardTitle(el),
                         isWide: el.classList.contains('card-wide'),
                         element: null,
@@ -113,33 +103,12 @@
     // button that toggles a .theme-dropdown of .theme-option buttons
     // (see layout.css/theme.css) — not a native <select>.
     const layoutOverlay = document.getElementById('cardLayoutOverlay');
-    const pageBtn = document.getElementById('cardLayoutPageBtn');
-    const pageBtnText = document.getElementById('cardLayoutPageBtnText');
-    const pageDropdown = document.getElementById('cardLayoutPageDropdown');
     let selectedMode = null;
-    let selectedPagePath = '/';
-
-    function targetPath() { return selectedPagePath; }
-
-    function setSelectedPage(path, label) {
-        selectedPagePath = path;
-        if (pageBtnText) pageBtnText.textContent = label;
-        if (pageDropdown) {
-            pageDropdown.querySelectorAll('.theme-option').forEach((o) =>
-                o.classList.toggle('active', o.dataset.pageChoice === path));
-        }
-        selectedMode = currentMode(path);
-        updateModeSelectionUI();
-    }
 
     window.openCardLayoutModal = function () {
         if (!layoutOverlay) return;
-        const here = window.location.pathname;
-        const known = pageDropdown
-            ? Array.from(pageDropdown.querySelectorAll('.theme-option')).find((o) => o.dataset.pageChoice === here)
-            : null;
-        if (known) setSelectedPage(known.dataset.pageChoice, known.dataset.pageLabel);
-        else setSelectedPage('/', 'Overall');
+        selectedMode = currentMode('/');
+        updateModeSelectionUI();
         layoutOverlay.hidden = false;
     };
 
@@ -151,25 +120,9 @@
 
     function closeLayoutModal() {
         if (layoutOverlay) layoutOverlay.hidden = true;
-        if (pageDropdown) pageDropdown.classList.remove('open');
     }
 
     if (layoutOverlay) {
-        if (pageBtn && pageDropdown) {
-            pageBtn.addEventListener('click', function (e) {
-                e.stopPropagation();
-                pageDropdown.classList.toggle('open');
-            });
-            pageDropdown.querySelectorAll('.theme-option').forEach((o) => {
-                o.addEventListener('click', function (e) {
-                    e.stopPropagation();
-                    setSelectedPage(o.dataset.pageChoice, o.dataset.pageLabel);
-                    pageDropdown.classList.remove('open');
-                });
-            });
-            document.addEventListener('click', () => pageDropdown.classList.remove('open'));
-        }
-
         document.querySelectorAll('.card-layout-option').forEach((btn) => {
             btn.addEventListener('click', function () {
                 selectedMode = btn.dataset.layoutOption;
@@ -181,7 +134,7 @@
                 if (btn.dataset.layoutOption !== 'custom') return;
                 selectedMode = 'custom';
                 closeLayoutModal();
-                openArrangeOverlay(targetPath());
+                openArrangeOverlay('/');
             });
         });
 
@@ -192,7 +145,7 @@
         if (cancelBtn) cancelBtn.addEventListener('click', closeLayoutModal);
         if (closeBtn) closeBtn.addEventListener('click', closeLayoutModal);
         if (saveBtn) saveBtn.addEventListener('click', function () {
-            const path = targetPath();
+            const path = '/';
             closeLayoutModal();
             if (selectedMode === 'custom') {
                 openArrangeOverlay(path);

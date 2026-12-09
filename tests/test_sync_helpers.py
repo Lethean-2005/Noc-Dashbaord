@@ -108,3 +108,52 @@ def test_latest_by_site_keeps_first_seen_row_per_site():
 def test_latest_by_site_skips_rows_with_no_site_code():
     rows = [{"site_code": "", "incident_id": "x"}, {"incident_id": "y"}]
     assert IncidentStatusCacheRepository.latest_by_site(rows) == {}
+
+
+def test_retry_budget_stops_launching_repeated_long_source_attempts(monkeypatch):
+    import app.services.postgres_sync_utils as helpers
+
+    clock = [0]
+    calls = []
+    monkeypatch.setattr(helpers.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(helpers.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0]+seconds))
+
+    def fetch():
+        calls.append(1)
+        clock[0] += 65
+        raise ConnectionError("temporary source failure")
+
+    assert helpers.retry_fetch(fetch, "budget", max_attempts=8) is None
+    assert len(calls) == 2
+
+
+def test_permanent_sql_error_is_not_retried(monkeypatch):
+    from types import SimpleNamespace
+    import app.services.postgres_sync_utils as helpers
+
+    class BadQuery(Exception):
+        orig = SimpleNamespace(pgcode="42P01")
+
+    calls = []
+    monkeypatch.setattr(helpers.time, "sleep", lambda _: (_ for _ in ()).throw(
+        AssertionError("Slept after a permanent SQL error")))
+
+    def fetch():
+        calls.append(1)
+        raise BadQuery("undefined table")
+
+    assert helpers.retry_fetch(fetch, "invalid-query") is None
+    assert len(calls) == 1
+
+
+def test_successful_slow_result_is_saved_not_discarded_by_retry_budget(monkeypatch):
+    import app.services.postgres_sync_utils as helpers
+
+    clock = [0]
+    monkeypatch.setattr(helpers.time, "monotonic", lambda: clock[0])
+
+    def fetch():
+        clock[0] += 150
+        return [{"id": 1}]
+
+    assert helpers.retry_fetch(fetch, "slow-success") == [{"id": 1}]

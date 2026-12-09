@@ -1,4 +1,5 @@
 """Local, reversible congestion exclusions; never writes to MSSQL."""
+
 import getpass
 from urllib.parse import urlsplit
 
@@ -9,20 +10,37 @@ from app.repositories.alarm.congestion_blacklist_repository import CongestionBla
 from app.services.alarm.congestion_blacklist_service import CongestionBlacklistService
 
 congestion_blacklist_bp = Blueprint("congestion_blacklist", __name__)
-_TABLES = {"eze": "eze_alarm_cache", "tct": "tct_alarm_cache", "congestion_history": "congestion_history_cache"}
+_TABLES = {
+    "eze": "eze_alarm_cache",
+    "tct": "tct_alarm_cache",
+    "congestion_history": "congestion_history_cache",
+}
 
 
 def _return_to():
     target = request.form.get("return_to", "")
-    parsed = urlsplit(target)
-    if not parsed.scheme and not parsed.netloc and parsed.path in {"/", "/drilldown", "/congestion"}:
+    fallback = url_for("dashboard.congestion")
+    if any(ord(character) < 32 or ord(character) == 127 for character in target):
+        return fallback
+    try:
+        parsed = urlsplit(target)
+    except ValueError:
+        return fallback
+    if (
+        not parsed.scheme
+        and not parsed.netloc
+        and parsed.path in {"/", "/drilldown", "/congestion"}
+    ):
         return target
-    return url_for("dashboard.congestion")
+    return fallback
 
 
 @congestion_blacklist_bp.get("/alarms/congestion/blacklist")
 def index():
-    return render_template("drilldown/_congestion_blacklist_rows.html", rules=CongestionBlacklistRepository().fetch_all())
+    return render_template(
+        "drilldown/_congestion_blacklist_rows.html",
+        rules=CongestionBlacklistRepository().fetch_all(),
+    )
 
 
 @congestion_blacklist_bp.post("/alarms/congestion/exclude")
@@ -35,7 +53,9 @@ def exclude():
     if not rows:
         abort(404, "The alarm is no longer in the cache. Refresh and try again.")
     try:
-        CongestionBlacklistService().exclude(rows[0], source, getpass.getuser(), request.form.get("remark", ""))
+        CongestionBlacklistService().exclude(
+            rows[0], source, getpass.getuser(), request.form.get("remark", "")
+        )
     except ValueError as exc:
         abort(400, str(exc))
     return redirect(_return_to())

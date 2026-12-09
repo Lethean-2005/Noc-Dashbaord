@@ -24,3 +24,19 @@ def run_query(domain, name, **params):
     except Exception:
         db.session.rollback()
         raise
+
+
+def run_read_query(domain, name, **params):
+    """Materialize a source read, then immediately return its pooled connection.
+
+    Background cycles run many independent reads and local cache writes. Keeping
+    a scoped ORM transaction open between them holds foreign transactions and
+    connections during CPU work and retry sleeps. These reads own their short
+    transaction; ORM write callers continue using run_query/session separately.
+    """
+    query = load_queries(domain)[name]
+    with db.engine.connect() as connection:
+        if connection.dialect.name == "postgresql":
+            connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+        with connection.execute(text(query), params) as result:
+            return [dict(row._mapping) for row in result]

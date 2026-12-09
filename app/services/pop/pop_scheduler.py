@@ -8,6 +8,7 @@ start() is called once from app/__init__.py::create_app(). See
 scheduler_utils.py for the shared loop/guard logic.
 """
 
+from app.services.sync_status import total_synced_rows
 from app.services.pop.pop_sync_service import PopSyncService
 from app.services.scheduler_utils import seconds_until_next_aligned_time, start_singleton_loop
 
@@ -21,7 +22,7 @@ def start(app, interval_seconds):
     tz_name = app.config["TIMEZONE"]
 
     def _work():
-        return service.sync()
+        return total_synced_rows({"pop_cache": service.sync()})
 
     # first_run_delay applies the same offset to the first run too, not
     # just later cycles — see site_scheduler.py's start() for why.

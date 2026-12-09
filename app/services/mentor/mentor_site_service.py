@@ -1,8 +1,8 @@
 """Business logic for the Mentor Site page (app/routes/mentor.py) — lets
 the user configure a specific list of sites to monitor (typed in or
-uploaded via CSV), then checks each against ape_alarm and
-incident_by_status, same flow as vip_alarm_service.py but for a
-user-picked site list instead of every VIP/VVIP site.
+uploaded via CSV), then checks each against cached active APE alarms.
+Incident records enrich alarm details only; they do not create alarms or
+keep cleared alarms visible.
 
 mentor_sites (the table backing this) is NOT a Postgres/MSSQL sync
 cache — never auto-dropped (see cache.py's init_cache_db()). Site
@@ -38,7 +38,6 @@ _APE_ALARM_TABLE = "ape_alarm"
 _SITE_TABLE = "site_cache"
 _INCIDENT_STATUS_TABLE = "incident_by_status"
 
-_SITE_DOWN_CATEGORY = "site down"
 
 BADGE_TYPES = (
     "Site Down",
@@ -74,7 +73,6 @@ def _categorize(event_name, additional_info):
     return "Other"
 
 
-
 class MentorSiteService:
     def __init__(
         self,
@@ -98,10 +96,18 @@ class MentorSiteService:
             result = []
             values = sorted(codes)
             for start in range(0, len(values), 400):
-                batch = values[start:start + 400]
-                result.extend(repository.fetch_where(table, field + " IN (" + ",".join("?" for _ in batch) + ")", tuple(batch)))
+                batch = values[start : start + 400]
+                result.extend(
+                    repository.fetch_where(
+                        table, field + " IN (" + ",".join("?" for _ in batch) + ")", tuple(batch)
+                    )
+                )
             return result
-        return [r for r in repository.fetch_all(table) if str(r.get(field) or "").strip().upper() in codes]
+        return [
+            r
+            for r in repository.fetch_all(table)
+            if str(r.get(field) or "").strip().upper() in codes
+        ]
 
     def _metadata(self, codes):
         result = {}
@@ -112,7 +118,11 @@ class MentorSiteService:
     def _real_site_codes(self):
         """Mentor accepts only known site-database identities, including letters."""
         repo = self.site_cache_repository
-        rows = repo.fetch_columns(_SITE_TABLE, ("standard_code",)) if hasattr(repo, "fetch_columns") else repo.fetch_all(_SITE_TABLE)
+        rows = (
+            repo.fetch_columns(_SITE_TABLE, ("standard_code",))
+            if hasattr(repo, "fetch_columns")
+            else repo.fetch_all(_SITE_TABLE)
+        )
         return {str(r["standard_code"]).strip().upper() for r in rows if r.get("standard_code")}
 
     def add_site_codes(self, raw_text):
@@ -155,14 +165,24 @@ class MentorSiteService:
             reader = csv.DictReader(io.StringIO(text))
             parsed_rows = list(reader)
         except csv.Error:
-            return [], [], [], "Invalid CSV format or a field is too large. Please use the Mentor CSV template."
+            return (
+                [],
+                [],
+                [],
+                "Invalid CSV format or a field is too large. Please use the Mentor CSV template.",
+            )
         if not reader.fieldnames:
             return [], [], [], "The file is empty."
         column = next((f for f in reader.fieldnames if f.strip().lower() == "site_code"), None)
         if not column:
             return [], [], [], "No 'site_code' column found in the file."
         if any(field.strip().lower() == "status" for field in reader.fieldnames):
-            return [], [], [], "Use the Mentor CSV template with only the site_code column. The status column is not an import field."
+            return (
+                [],
+                [],
+                [],
+                "Use the Mentor CSV template with only the site_code column. The status column is not an import field.",
+            )
         valid_codes = self._real_site_codes()
         already_configured = {r["site_code"] for r in self.mentor_site_repository.fetch_all()}
         added, duplicate, invalid = [], [], []
@@ -206,13 +226,9 @@ class MentorSiteService:
         """One row per configured site: Site Code, Site Name, Province,
         Status (one of STATUS_TYPES — the full 8-category breakdown plus
         OK), Source, Added — Site Name/Province resolved live from
-        site_cache. Status checks BOTH the site's current ape_alarm rows
-        AND incident_by_status — a site can have an open Site Down
-        Incident (a formal ticket) without a currently-firing NE alarm
-        (e.g. the alarm already cleared but the ticket is still open, or
-        the underlying issue doesn't raise an ape_alarm event at all), so
-        relying on alarms alone would show "OK" for a site that genuinely
-        has an active, tracked problem."""
+        site_cache. Status follows active alarm rows only. Incident/INC-WO
+        records enrich existing alarm details but never create an alarm or
+        keep a cleared alarm active."""
         configured = self.mentor_site_repository.fetch_all()
         if not configured:
             return []
@@ -222,16 +238,11 @@ class MentorSiteService:
         alarms_by_site = {}
         for row in self._configured_alarm_rows():
             alarms_by_site.setdefault(row.get("site_code"), []).append(row)
-        site_down_incident_codes = {
-            r.get("site_code") for r in self._matching(self.incident_status_cache_repository, _INCIDENT_STATUS_TABLE, "site_code", codes)
-            if (r.get("category") or "").strip().lower() == _SITE_DOWN_CATEGORY
-        }
-
         result = []
         for entry in configured:
             site_code = entry["site_code"]
             site = site_by_code.get(site_code) or {}
-            status = "Site Down" if site_code in site_down_incident_codes else "OK"
+            status = "OK"
             for alarm in alarms_by_site.get(site_code, []):
                 matched = _categorize(alarm.get("event_name"), alarm.get("additional_info"))
                 if matched == "Site Down":
@@ -257,17 +268,9 @@ class MentorSiteService:
             configured_codes.intersection_update({site_code})
         if not configured_codes:
             return []
-        rows = self._matching(self.ape_alarm_cache_repository, _APE_ALARM_TABLE, "site_code", configured_codes)
-        down_codes = {r.get("site_code") for r in rows
-                      if _categorize(r.get("event_name"), r.get("additional_info")) == "Site Down"}
-        for incident in self._matching(self.incident_status_cache_repository, _INCIDENT_STATUS_TABLE, "site_code", configured_codes):
-            code = incident.get("site_code")
-            if (code in configured_codes and code not in down_codes
-                    and (incident.get("category") or "").strip().lower() == _SITE_DOWN_CATEGORY):
-                rows.append({**incident, "event_name": "Site Down", "site_code": code,
-                             "_incident_only": True})
-                down_codes.add(code)
-        return rows
+        return self._matching(
+            self.ape_alarm_cache_repository, _APE_ALARM_TABLE, "site_code", configured_codes
+        )
 
     def get_counts(self):
         """{'Site Down': n, 'Main AC Failure': n, ...} for the Overall
@@ -301,7 +304,9 @@ class MentorSiteService:
 
         codes = {row["site_code"] for row in alarm_rows}
         incident_by_site = IncidentStatusCacheRepository.latest_by_site(
-            self._matching(self.incident_status_cache_repository, _INCIDENT_STATUS_TABLE, "site_code", codes)
+            self._matching(
+                self.incident_status_cache_repository, _INCIDENT_STATUS_TABLE, "site_code", codes
+            )
         )
         site_by_code = self._metadata(codes)
 
@@ -309,7 +314,7 @@ class MentorSiteService:
         for alarm in alarm_rows:
             row = dict(alarm)
             row_site_code = row.get("site_code") or ""
-            inc = row if row.get("_incident_only") else (incident_by_site.get(row_site_code) or {})
+            inc = incident_by_site.get(row_site_code) or {}
             site = site_by_code.get(row_site_code) or {}
             row["badge_type"] = _categorize(row.get("event_name"), row.get("additional_info"))
             row["event_name"] = clean_event_name(row.get("event_name"))

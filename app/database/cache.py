@@ -38,7 +38,7 @@ ALARM_CACHE_TABLES = (
 _ALARM_TABLE_SCHEMA = """
     CREATE TABLE IF NOT EXISTS {table} (
         id TEXT, alarm TEXT, alarm_name TEXT, device_name TEXT, ip_address TEXT, pop_name TEXT,
-        pop_code TEXT, province TEXT, pro_owner TEXT, down_time TEXT, restored_time TEXT, root_cause TEXT, rtid TEXT,
+        pop_code TEXT, province TEXT, pro_owner TEXT, subscriber_impact INTEGER, enterprise_impact INTEGER, down_time TEXT, restored_time TEXT, root_cause TEXT, rtid TEXT,
         interface TEXT, source_group TEXT, additional_info TEXT, note TEXT,
         ack TEXT, ab TEXT, mb TEXT, md TEXT
     )
@@ -66,6 +66,8 @@ _ALARM_CACHE_COLUMNS = {
     "ab",
     "mb",
     "md",
+    "subscriber_impact",
+    "enterprise_impact",
 }
 
 # Per-(device, interface) "flap episode" count over congestion_history_
@@ -1352,6 +1354,12 @@ def init_cache_db() -> None:
                     info = conn.execute(f"PRAGMA table_info({table})").fetchall()
                     cols = {r[1] for r in info}
                     pk = {r[1] for r in info if r[5]}
+                    impact_columns = {"subscriber_impact", "enterprise_impact"}
+                    if (table in ALARM_CACHE_TABLES and pk == expected_pk
+                            and cols <= expected_columns and expected_columns - cols <= impact_columns):
+                        for column in sorted(expected_columns - cols):
+                            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} INTEGER")
+                        cols = expected_columns
                     if cols != expected_columns or pk != expected_pk:
                         conn.execute(f"DROP TABLE {table}")
                 conn.execute(schema.format(table=table))
@@ -1500,6 +1508,12 @@ def init_cache_db() -> None:
         ):
             if column not in existing_report_cols:
                 conn.execute(f"ALTER TABLE incident_reports ADD COLUMN {column} TEXT")
+        # Persistent notification ledger; never included in disposable cache definitions.
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS incident_site_incwo_delivery ("
+            "incident_id TEXT PRIMARY KEY, destination TEXT NOT NULL, state TEXT NOT NULL, "
+            "attempted_at TEXT NOT NULL, http_status INTEGER)"
+        )
         # site_down_24h_alert_cache — the Site Down 24h Teams alert's own
         # dedup ledger (app/services/incident/site_down_24h_alert_service.py).
         # Deliberately NOT in _CACHE_DEFINITIONS above: every table there is a

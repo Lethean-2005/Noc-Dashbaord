@@ -1,6 +1,6 @@
 # NOC Dashboard
 
-Current release: **v19.3.11** (16 November 2026). Project metadata uses `19.3.11`; release labels use `v19.3.11`.
+Current release: **v19.3.12**. Project metadata uses `19.3.12`; release labels use `v19.3.12`.
 
 A Flask NOC monitoring dashboard. Almost every card is live, backed by two
 real upstream databases synced into a local SQLite cache
@@ -14,8 +14,8 @@ MSSQL/PostgreSQL directly, only the local cache.
   from PostgreSQL (`object_138` the alarm feed, `object_322` Incident,
   site/incident/inc_wo tables), each with its own sync scheduler.
 
-Reports/Custom Dashboard pages read the same live services as the main
-dashboard. Toggle any card off without touching code via the `FEATURE_*`
+The Custom Dashboard page is retired; old `/reports/` bookmarks redirect
+to Overall Dashboard. Toggle any card off via the `FEATURE_*`
 flags in `.env` (re-read on every request, no restart needed).
 
 `/incident-report` is a fillable, exportable incident report document
@@ -269,3 +269,20 @@ not an indefinite archive. Source records removed upstream cannot be guaranteed 
 The history source query removes identical rows introduced by duplicate ISP/POP mappings;
 each distinct alarm remains available, including unmapped devices. This can reduce inflated
 historical chart counts after the next worker sync without losing underlying alarm events.
+
+
+## Dashboard shutdown and version handoff
+
+The dashboard launcher requests graceful worker shutdown first and waits up to 90 seconds.
+If jobs remain blocked, Windows shutdown falls back to terminating only the verified worker:
+the lock-owner PID, exact command line and process creation time must still match, and a
+held process handle prevents a reused PID from targeting another process. A replacement
+starts only after the scheduler port is free. Unknown processes and legacy embedded
+schedulers still require manual intervention. Ctrl+C shutdown leaves workers from other
+project folders alone. Run the new scripts/start_dashboard.bat (or recreate its shortcut).
+The standalone worker.py --stop command remains graceful only.
+
+Forced termination interrupts in-flight sync or notification delivery. Saved files and
+notification history are retained, but a remote notification accepted just before shutdown
+may not yet have a recorded acknowledgement; review delivery before retrying manually.
+This fallback recovers a blocked process; it does not establish the database hang's cause.

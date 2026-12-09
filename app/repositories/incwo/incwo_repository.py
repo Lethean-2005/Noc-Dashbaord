@@ -1,6 +1,6 @@
 """Data access for the INC-WO table (object_324) on PostgreSQL."""
 
-from app.database.connection import run_query
+from app.database.connection import run_read_query as run_query
 
 
 class IncWoRepository:

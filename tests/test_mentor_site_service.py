@@ -322,18 +322,13 @@ def test_get_configured_sites_returns_empty_list_when_nothing_configured():
     assert svc.get_configured_sites() == []
 
 
-def test_get_configured_sites_status_site_down_from_incident_with_no_matching_alarm():
-    # Real-world case (site 6202): zero ape_alarm rows right now, but an
-    # open Site Down Incident (a formal ticket) still exists — Status must
-    # reflect that instead of falling back to "OK" just because no alarm
-    # happens to be currently firing.
-    mentor_rows = [{"site_code": "S1", "added_at": "", "source": "Manual"}]
-    incident_rows = [{"site_code": "S1", "category": "Site Down"}]
-    svc = _svc(mentor_rows=mentor_rows, alarm_rows=[], incident_rows=incident_rows)
-
-    rows = svc.get_configured_sites()
-
-    assert rows[0]["status"] == "Site Down"
+def test_open_site_down_incident_without_alarm_does_not_set_mentor_down():
+    service = _svc(
+        mentor_rows=[{"site_code": "S1"}],
+        incident_rows=[{"site_code": "S1", "category": "Site Down"}],
+    )
+    assert service.get_configured_sites()[0]["status"] == "OK"
+    assert service.get_counts()["Site Down"] == 0
 
 
 def test_get_configured_sites_status_ok_when_incident_is_a_different_category():
@@ -503,7 +498,9 @@ def test_get_alarm_details_includes_category_and_resolved_at_from_incident():
 
 def test_csv_duplicate_lines_are_counted_once():
     service = _svc(site_rows=_KNOWN_SITES)
-    added, duplicate, invalid, error = service.add_from_csv(io.BytesIO(b"site_code\nS1\nS1\ns1\nS2\n"))
+    added, duplicate, invalid, error = service.add_from_csv(
+        io.BytesIO(b"site_code\nS1\nS1\ns1\nS2\n")
+    )
     assert added == ["S1", "S2"]
     assert duplicate == ["S1", "S1"]
     assert invalid == []
@@ -512,9 +509,11 @@ def test_csv_duplicate_lines_are_counted_once():
 
 def test_mentor_csv_rejects_status_column_before_adding_sites():
     service = _svc(site_rows=_KNOWN_SITES)
-    added, duplicate, invalid, error = service.add_from_csv(io.BytesIO(b"site_code,status\nS1,OK\n"))
+    added, duplicate, invalid, error = service.add_from_csv(
+        io.BytesIO(b"site_code,status\nS1,OK\n")
+    )
     assert added == duplicate == invalid == []
-    assert 'only the site_code column' in error
+    assert "only the site_code column" in error
     assert service.mentor_site_repository.fetch_all() == []
 
 
@@ -522,15 +521,18 @@ def test_mentor_csv_header_without_sites_has_clear_error():
     service = _svc(site_rows=_KNOWN_SITES)
     added, duplicate, invalid, error = service.add_from_csv(io.BytesIO(b"site_code\n\n"))
     assert added == duplicate == invalid == []
-    assert 'No site codes found' in error
+    assert "No site codes found" in error
 
 
-def test_incident_only_site_down_matches_badge_and_drilldown():
-    svc = _svc(mentor_rows=[{"site_code": "0460"}], site_rows=[{"standard_code": "0460"}],
-               incident_rows=[{"site_code": "0460", "category": "Site Down", "incident_id": "INC-test"}])
-    assert svc.get_configured_sites()[0]["status"] == "Site Down"
-    assert svc.get_counts()["Site Down"] == 1
-    assert svc.get_alarm_details("Site Down")[0]["incident_id"] == "INC-test"
+def test_incident_only_site_down_does_not_create_badge_or_drilldown_alarm():
+    service = _svc(
+        mentor_rows=[{"site_code": "0460"}],
+        site_rows=[{"standard_code": "0460"}],
+        incident_rows=[{"site_code": "0460", "category": "Site Down", "incident_id": "INC-test"}],
+    )
+    assert service.get_configured_sites()[0]["status"] == "OK"
+    assert service.get_counts()["Site Down"] == 0
+    assert service.get_alarm_details("Site Down") == []
 
 
 def test_removal_immediately_updates_counts():
@@ -542,7 +544,9 @@ def test_removal_immediately_updates_counts():
 
 def test_malformed_csv_never_partially_imports():
     svc = _svc(site_rows=[{"standard_code": "0460"}])
-    added, duplicate, invalid, error = svc.add_from_csv(io.BytesIO(b"site_code\n0460\n" + b"9" * 140000 + b"\n"))
+    added, duplicate, invalid, error = svc.add_from_csv(
+        io.BytesIO(b"site_code\n0460\n" + b"9" * 140000 + b"\n")
+    )
     assert error
     assert added == []
     assert svc.mentor_site_repository.fetch_all() == []
@@ -550,11 +554,12 @@ def test_malformed_csv_never_partially_imports():
 
 def test_csv_validation_does_not_save_sites():
     svc = _svc(site_rows=[{"standard_code": "0460"}])
-    added, duplicate, invalid, error = svc.add_from_csv(io.BytesIO(b"site_code\n0460\n"), validate_only=True)
+    added, duplicate, invalid, error = svc.add_from_csv(
+        io.BytesIO(b"site_code\n0460\n"), validate_only=True
+    )
     assert added == ["0460"]
     assert error is None
     assert svc.mentor_site_repository.fetch_all() == []
-
 
 
 def test_alphanumeric_site_database_code_can_be_typed_and_imported():
@@ -572,3 +577,60 @@ def test_pop_only_code_is_not_accepted_by_mentor():
     added, _, invalid, _ = svc.add_from_csv(io.BytesIO(b"site_code\nI0143\n"), validate_only=True)
     assert not added and invalid == ["I0143"]
     assert svc.mentor_site_repository.fetch_all() == []
+
+
+def test_cleared_site_down_alarm_disappears_even_when_incident_and_wo_stay_open():
+    service = _svc(
+        mentor_rows=[{"site_code": "S1"}],
+        alarm_rows=[_alarm_row("S1", event_name="Site Down")],
+        incident_rows=[
+            {
+                "site_code": "S1",
+                "category": "Site Down",
+                "incident_id": "INC-TEST",
+                "wo_status": "In Progress",
+            }
+        ],
+    )
+    assert service.get_counts()["Site Down"] == 1
+    assert service.get_alarm_details("Site Down")[0]["incident_id"] == "INC-TEST"
+    service.ape_alarm_cache_repository._rows = []
+    assert service.get_counts()["Site Down"] == 0
+    assert service.get_alarm_details("Site Down") == []
+    assert service.get_configured_sites()[0]["status"] == "OK"
+    assert len(service.incident_status_cache_repository._rows) == 1
+
+
+def test_cleared_alarm_without_incident_disappears():
+    service = _svc(
+        mentor_rows=[{"site_code": "S1"}], alarm_rows=[_alarm_row("S1", event_name="Door Alarm")]
+    )
+    assert service.get_counts()["Door Alarm"] == 1
+    service.ape_alarm_cache_repository._rows = []
+    assert service.get_counts()["Door Alarm"] == 0
+    assert service.get_alarm_details() == []
+
+
+def test_site_down_clear_preserves_other_active_mentor_alarms():
+    service = _svc(
+        mentor_rows=[{"site_code": "S1"}],
+        alarm_rows=[
+            _alarm_row("S1", event_name="Site Down"),
+            _alarm_row("S1", event_name="Door Alarm"),
+        ],
+        incident_rows=[{"site_code": "S1", "category": "Site Down"}],
+    )
+    service.ape_alarm_cache_repository._rows = [_alarm_row("S1", event_name="Door Alarm")]
+    counts = service.get_counts()
+    assert counts["Site Down"] == 0 and counts["Door Alarm"] == 1
+    assert service.get_configured_sites()[0]["status"] == "Door Alarm"
+    assert len(service.get_alarm_details()) == 1
+
+
+def test_active_site_down_alarm_needs_no_incident():
+    service = _svc(
+        mentor_rows=[{"site_code": "S1"}], alarm_rows=[_alarm_row("S1", event_name="Site Down")]
+    )
+    assert service.get_counts()["Site Down"] == 1
+    assert service.get_configured_sites()[0]["status"] == "Site Down"
+    assert len(service.get_alarm_details("Site Down")) == 1

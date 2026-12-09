@@ -18,6 +18,7 @@ from app.repositories.alarm.alarm_repository import AlarmRepository
 from app.utils.datetime import elapsed_minutes
 from app.utils.ttl_cache import ttl_cache
 from app.services.alarm.congestion_blacklist_service import CongestionBlacklistService
+from app.services.alarm.pop_impact import combine_pop_outages, combine_device_down_outages
 
 # Duplicated locally rather than cross-imported from incident_service.py's
 # own private _now_local() — this codebase's established convention
@@ -177,16 +178,16 @@ class AlarmService:
     # ── Full row detail (used by the drilldown table + CSV export) ──
 
     def get_isp_pop_details(self):
-        """Every active ISP POP alarm row, with outage_min filled in."""
-        return self._with_outage(self.cache_repository.fetch_all("isp_pop_alarm_cache"))
+        """One row per active device outage, with impact summed once per affected POP."""
+        return self._with_outage(combine_pop_outages(self.cache_repository.fetch_all("isp_pop_alarm_cache")))
 
     def get_eze_details(self):
         """Every active EZE alarm row, with outage_min filled in."""
-        return self._with_outage(self._visible_congestion(self.cache_repository.fetch_all("eze_alarm_cache"), "eze"))
+        return self._with_outage(combine_device_down_outages(self._visible_congestion(self.cache_repository.fetch_all("eze_alarm_cache"), "eze")))
 
     def get_tct_details(self):
         """Every active TCT alarm row, with outage_min filled in."""
-        return self._with_outage(self._visible_congestion(self.cache_repository.fetch_all("tct_alarm_cache"), "tct"))
+        return self._with_outage(combine_device_down_outages(self._visible_congestion(self.cache_repository.fetch_all("tct_alarm_cache"), "tct")))
 
     def get_it_node_details(self):
         """Every active IT_NODE alarm row, with outage_min filled in."""

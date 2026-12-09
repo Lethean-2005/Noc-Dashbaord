@@ -54,12 +54,9 @@ class ApeAlarmSyncService:
         same reasoning as incident_sync_service.py: an uncaught exception
         here would silently kill the infinite background loop this runs in.
 
-        object_138's unindexed 10M-row scan loses the replica-conflict race
-        more often than the lighter incident/vip_alarm queries, so this uses
-        a larger retry budget than postgres_sync_utils.py's shared default
-        (max_attempts=8, max_delay_seconds=30 -> worst case ~120s of sleep,
-        safely inside the 300s sync interval) instead of raising the shared
-        default and slowing down every other caller of retry_fetch() too.
+        The foreign alarm query may lose the replica-conflict race, so transient
+        errors allow up to eight attempts. The shared elapsed retry budget also
+        applies; an in-flight statement remains bounded by its own DB timeout.
 
         Returns the row count synced, or None on failure — ape_alarm_scheduler.py
         checks which of the two it got (not the count) to decide whether to

@@ -65,6 +65,7 @@ def test_report_row_removal_warns_without_marking_initial_render_dirty(page):
 def test_weekday_popup_retries_after_http_error(page):
     page.set_content('<button data-day-modal="volumeDayCategoryModal_0">Open</button><div id="volumeDayCategoryModal_0" data-day-index="0"><div class="volume-day-popup-body"></div></div>')
     page.evaluate("window.fixtureResponseOk=false;window.fetch=async()=>({ok:window.fixtureResponseOk,text:async()=>'<p>Loaded incident details</p>'})")
+    load(page, "dashboard-fragments.js")
     load(page, "graph_cards.js")
     page.locator('button').click()
     playwright.expect(page.locator('.volume-day-popup-body')).to_contain_text("reopen to retry")

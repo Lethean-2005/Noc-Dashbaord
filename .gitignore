@@ -31,3 +31,30 @@ data/geo-sources/*.pbf
 .vscode/
 .claude/
 ~$*
+
+# Staging credentials stay in environment variables; local targets/results are private.
+/performance/staging.json
+/performance/results/
+/env.production
+
+# Local cleanup quarantine and private generated incident report
+_to_delete/
+/IR_SMART-MX1453-MX1454_19-Oct-2026.docx
+
+# Private environment backups and local development/test output
+/env.production*
+/env.development
+/env.local
+.idea/
+.coverage
+.coverage.*
+htmlcov/
+playwright-report/
+test-results/
+*.log
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm

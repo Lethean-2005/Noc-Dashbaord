@@ -65,7 +65,7 @@ def read_lock_owner():
         raise WorkerHandoffError('Automatic cross-folder worker handoff is supported on Windows. Stop the old worker first.')
     script = """$ErrorActionPreference='Stop';
 $c=Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort __PORT__ -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1;
-if($c){Get-CimInstance Win32_Process -Filter ('ProcessId='+$c.OwningProcess) | Select-Object ProcessId,CommandLine,ExecutablePath | ConvertTo-Json -Compress}
+if($c){Get-CimInstance Win32_Process -Filter ('ProcessId='+$c.OwningProcess) | Select-Object ProcessId,CommandLine,ExecutablePath,CreationDate | ConvertTo-Json -Compress}
 """.replace('__PORT__', str(_LOCK_PORT))
     try:
         result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
@@ -74,7 +74,7 @@ if($c){Get-CimInstance Win32_Process -Filter ('ProcessId='+$c.OwningProcess) | S
         if result.returncode or not result.stdout.strip():
             raise ValueError('Owner unavailable')
         raw = json.loads(result.stdout)
-        return {'pid': int(raw['ProcessId']), 'command_line': raw.get('CommandLine') or ''}
+        return {'pid': int(raw['ProcessId']), 'command_line': raw.get('CommandLine') or '', 'creation_time': raw.get('CreationDate')}
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as error:
         raise WorkerHandoffError('Cannot identify the scheduler lock owner. No process was stopped.') from error
 
@@ -129,6 +129,53 @@ def matching_status(instance, pid):
         time.sleep(0.5)
 
 
+def terminate_verified_worker(owner):
+    """Use a held Windows handle so a reused PID can never target another process."""
+    if os.name != 'nt' or not owner.get('creation_time'):
+        raise WorkerHandoffError('Cannot verify worker creation time for forced shutdown. Stop it manually.')
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    kernel.TerminateProcess.restype = wintypes.BOOL
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.OpenProcess(0x00100001, False, int(owner['pid']))
+    if not handle:
+        if port_is_available():
+            return
+        raise WorkerHandoffError('Cannot open the verified worker process for shutdown.')
+    try:
+        if port_is_available():
+            return
+        current = read_lock_owner()
+        if any(current.get(key) != owner.get(key) for key in ('pid', 'command_line', 'creation_time')):
+            raise WorkerHandoffError('Worker identity changed during shutdown. No process was terminated.')
+        worker_location(current)
+        if not kernel.TerminateProcess(handle, 1):
+            raise WorkerHandoffError('Windows refused worker termination. No replacement was started.')
+        if kernel.WaitForSingleObject(handle, 15000) != 0:
+            raise WorkerHandoffError('Worker exit is not confirmed. No replacement was started.')
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def wait_for_worker_exit(owner):
+    deadline = time.monotonic() + HANDOFF_TIMEOUT
+    while not port_is_available():
+        if time.monotonic() >= deadline:
+            print('Graceful shutdown timed out; stopping the verified stuck worker.', flush=True)
+            terminate_verified_worker(owner)
+            if not port_is_available():
+                raise WorkerHandoffError('Scheduler port is still occupied. No replacement was started.')
+            return
+        time.sleep(0.5)
+
+
 def prepare_worker_start(project_root):
     """Return True to reuse a healthy current worker, False when a new one can start."""
     if port_is_available():
@@ -138,18 +185,16 @@ def prepare_worker_start(project_root):
     status = matching_status(instance, owner['pid'])
     if status is None or port_is_available():
         return False
-    if old_root == Path(project_root).resolve() and status.get('healthy'):
-        print('Current sync worker is healthy; reusing it.')
+    if (old_root == Path(project_root).resolve()
+            and status.get('process_healthy', status.get('healthy'))
+            and not status.get('has_stalled_jobs', False)):
+        print('Current sync worker is running; reusing it.')
         return True
     print('Stopping previous sync worker in ' + str(old_root) + ' ...', flush=True)
     if not request_worker_stop(instance):
         raise WorkerHandoffError('Cannot request a graceful stop of the old worker. No new worker was started.')
     print('Waiting for in-progress sync and alert jobs to finish...', flush=True)
-    deadline = time.monotonic() + HANDOFF_TIMEOUT
-    while not port_is_available():
-        if time.monotonic() >= deadline:
-            raise WorkerHandoffError('The old worker is still finishing work. Retry later; no force-stop was performed.')
-        time.sleep(0.5)
+    wait_for_worker_exit(owner)
     print('Previous worker stopped. Starting the worker for this project.', flush=True)
     return False
 
@@ -197,11 +242,7 @@ def stop_current_worker(project_root):
             print('Stopping the sync worker; waiting for in-progress jobs...', flush=True)
             if not request_worker_stop(instance):
                 raise WorkerHandoffError('Cannot request shutdown. Keep the old folder until the worker stops.')
-            deadline = time.monotonic() + HANDOFF_TIMEOUT
-            while not port_is_available():
-                if time.monotonic() >= deadline:
-                    raise WorkerHandoffError('Worker is still finishing work. Do not delete the old folder yet; check worker.py --status.')
-                time.sleep(0.5)
+            wait_for_worker_exit(owner)
             print('Dashboard and sync worker are now stopped.', flush=True)
             return True
     except (WorkerHandoffError, OSError) as error:

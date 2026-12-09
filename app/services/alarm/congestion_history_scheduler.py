@@ -12,6 +12,7 @@ start() is called once from app/__init__.py::create_app(). See
 scheduler_utils.py for the shared loop/guard logic.
 """
 
+from app.services.sync_status import total_synced_rows
 from app.services.alarm.alarm_sync_service import AlarmSyncService
 from app.services.scheduler_utils import seconds_until_next_aligned_time, start_singleton_loop
 
@@ -25,7 +26,7 @@ def start(app, interval_seconds):
     tz_name = app.config["TIMEZONE"]
 
     def _work():
-        return service.sync_congestion_history()
+        return total_synced_rows({"congestion_history_cache": service.sync_congestion_history()})
 
     start_singleton_loop(
         app,

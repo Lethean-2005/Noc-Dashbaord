@@ -1,0 +1,9 @@
+{% if time_range %}
+<div class="cell-range-note">{{ time_range_label }}: {{ window_start }} to {{ window_end }} (Cambodia). Cards use the latest cached measured hour in this range; measurements remain hourly.</div>
+{% endif %}
+  {% if snapshot %}<div class="cell-meta">Measured hour: <strong>{{ snapshot.hour }}</strong> (Cambodia) <span>{{ '{:,}'.format(total) }} observed cells</span> <span title="Distinct non-empty site codes in the observed cells">{{ '{:,}'.format(site_count) }} site codes</span>{% if historical %}<span>Historical measurement</span>{% endif %}{% if stale %}<strong class="cell-warning" title="Latest shared source hour: {{ snapshot.latest_hour }}">Delayed source data</strong>{% endif %}{% if cache_stale %}<strong class="cell-warning">Cache refresh overdue</strong>{% endif %}<small>{{ "Snapshot cached:" if historical else "Cache refreshed:" }} {{ snapshot.synced_display }} (Cambodia)</small>
+  </div>
+  {% else %}<div class="cell-empty" role="status">
+  <strong>{{ "No cached measurement hour in this time range" if time_range else "No cell snapshot available yet" }}</strong>
+  <p>{% if time_range %}Try a wider time range. Older hours that were never cached are unavailable; a 30-minute range may have no hourly measurement.{% else %}Configure ClickHouse and start the dedicated worker to load measurements. Counts remain unavailable until synchronization succeeds.{% endif %}</p>
+  </div>{% endif %}

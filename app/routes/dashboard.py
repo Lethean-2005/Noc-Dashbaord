@@ -2,6 +2,7 @@
 
 import csv
 import getpass
+import hashlib
 import io
 import math
 import re
@@ -179,7 +180,7 @@ def start(app, interval_seconds=None):
     Refresh' on its own clock-aligned schedule so the log has a regular
     trace even with no page views. index()'s own freshness log still
     fires separately per visit."""
-    from app.services.scheduler_utils import seconds_until_next_aligned_time, start_singleton_loop
+    from app.services.scheduler_utils import start_singleton_loop
 
     wait = interval_seconds or app.config["DASHBOARD_LOG_INTERVAL_SECONDS"]
     tz_name = app.config["TIMEZONE"]
@@ -243,6 +244,8 @@ _CSV_COLUMNS_BY_SOURCE = {
         ("rtid", "TT/INC-WOID"),
         ("pop_name", "POP Name"),
         ("pop_code", "POP Code"),
+        ("subscriber_impact", "Subscribers"),
+        ("enterprise_impact", "Enterprise"),
         ("pro_owner", "Owner"),
         ("device_name", "Device"),
         ("ip_address", "IP"),
@@ -258,6 +261,8 @@ _CSV_COLUMNS_BY_SOURCE = {
         ("rtid", "TT/INC-WOID"),
         ("pop_name", "POP Name"),
         ("pop_code", "POP Code"),
+        ("subscriber_impact", "Subscribers"),
+        ("enterprise_impact", "Enterprise"),
         ("pro_owner", "Owner"),
         ("device_name", "Device"),
         ("ip_address", "IP"),
@@ -271,6 +276,8 @@ _CSV_COLUMNS_BY_SOURCE = {
     "tct": [
         ("pop_name", "POP Name"),
         ("pop_code", "POP Code"),
+        ("subscriber_impact", "Subscribers"),
+        ("enterprise_impact", "Enterprise"),
         ("pro_owner", "Owner"),
         ("device_name", "Device"),
         ("ip_address", "IP"),
@@ -2448,19 +2455,33 @@ def performance_cards():
     )
 
 
+@dashboard_bp.get("/dashboard/live-badges")
+def live_badges():
+    from app.services.dashboard_live_service import live_badge_context
+
+    response = current_app.make_response(render_template(
+        "dashboard/partials/cards.html", include_graph_cards=False, **live_badge_context(),
+    ))
+    response.headers["Cache-Control"] = "no-store"
+    fingerprint = hashlib.sha256(response.get_data()).hexdigest()
+    response.set_etag(fingerprint, weak=True)
+    validators = request.if_none_match
+    # Flask-Compress appends an encoding suffix (e.g. :gzip). This weak
+    # validator compares the same HTML representation across those encodings.
+    if validators.star_tag or any(
+        token.partition(":")[0] == fingerprint
+        for token in validators.as_set(include_weak=True)
+    ):
+        response.status_code = 304
+        response.set_data(b"")
+    return response
+
+
 @dashboard_bp.route("/")
 def index():
     _log_dashboard_data_freshness()
-    refresh_seconds = current_app.config["DASHBOARD_LOG_INTERVAL_SECONDS"]
-    # Rounded up so the reload never fires before its boundary.
-    # offset_seconds=120 lands this after every background sync job's
-    # own staggered offset, so the reload never competes with a sync
-    # write and always picks up freshly-synced data.
-    next_refresh_seconds = math.ceil(
-        seconds_until_next_aligned_time(
-            refresh_seconds, current_app.config["TIMEZONE"], offset_seconds=120
-        )
-    )
+    # Screen refresh is independent of source sync and freshness logging.
+    next_refresh_seconds = 240
 
     lazy_performance = (
         current_app.config.get("DASHBOARD_LAZY_PERFORMANCE", True)

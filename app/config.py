@@ -13,6 +13,8 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
+from sqlalchemy.engine import URL
+
 
 def _bool(value, default=False):
     if value is None:
@@ -31,14 +33,6 @@ _FEATURE_DEFAULTS = {
     "FEATURE_TCT_PORT": True,
     "FEATURE_INCIDENT_INCWO_STATUS": True,
     "FEATURE_RAN_STATUS": True,
-    "FEATURE_INCIDENT_SITEDOWN": True,
-    "FEATURE_ALARM_SITE_DOWN": True,
-    "FEATURE_ALARM_COMPLETELY_SITE_DOWN": True,
-    "FEATURE_ALARM_MAIN_FAILURE": True,
-    "FEATURE_INCWO_SITE_DOWN": True,
-    "FEATURE_ALARM_DG_ON": True,
-    "FEATURE_INCWO_RESOLVED": True,
-    "FEATURE_IT_NODE": True,
 }
 
 _ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
@@ -58,6 +52,14 @@ def get_feature_flags():
             if key in _FEATURE_DEFAULTS:
                 values[key] = _bool(val.strip().strip("\"'"), default=True)
     return values
+
+
+def _postgres_database_uri(user, password, host, port, database):
+    """Escape credentials without changing the public string connection setting."""
+    return URL.create(
+        "postgresql+psycopg2", username=user, password=password,
+        host=host, port=int(port), database=database,
+    ).render_as_string(hide_password=False)
 
 
 class Config:
@@ -91,14 +93,26 @@ class Config:
     DB_USER = os.environ.get("DB_USER", "postgres")
     DB_PASSWORD = os.environ.get("DB_PASSWORD", "")
 
-    SQLALCHEMY_DATABASE_URI = (
-        f"postgresql+psycopg2://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
-    )
+    SQLALCHEMY_DATABASE_URI = _postgres_database_uri(DB_USER, DB_PASSWORD, DB_HOST, DB_PORT, DB_NAME)
+    DB_CONNECT_TIMEOUT_SECONDS = int(os.environ.get("DB_CONNECT_TIMEOUT_SECONDS", 10))
+    DB_STATEMENT_TIMEOUT_SECONDS = int(os.environ.get("DB_STATEMENT_TIMEOUT_SECONDS", 300))
+    DB_SYNC_RETRY_BUDGET_SECONDS = int(os.environ.get("DB_SYNC_RETRY_BUDGET_SECONDS", 120))
+    if (DB_CONNECT_TIMEOUT_SECONDS <= 0 or DB_STATEMENT_TIMEOUT_SECONDS <= 0
+            or DB_SYNC_RETRY_BUDGET_SECONDS <= 0):
+        raise ValueError("Database timeouts and sync retry budget must be positive")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {
         "pool_size": int(os.environ.get("DB_POOL_SIZE", 10)),
         "pool_timeout": int(os.environ.get("DB_POOL_TIMEOUT", 30)),
         "max_overflow": int(os.environ.get("DB_MAX_OVERFLOW", 20)),
+        "connect_args": {
+            "connect_timeout": DB_CONNECT_TIMEOUT_SECONDS,
+            "options": f"-c statement_timeout={DB_STATEMENT_TIMEOUT_SECONDS * 1000}",
+            "keepalives": 1,
+            "keepalives_idle": 60,
+            "keepalives_interval": 10,
+            "keepalives_count": 3,
+        },
     }
 
     # ── MSSQL — alarm source for the ISP POP / EZE / TCT cards ──
@@ -109,6 +123,19 @@ class Config:
     MSSQL_USER = os.environ.get("MSSQL_USER", "")
     MSSQL_PASSWORD = os.environ.get("MSSQL_PASSWORD", "")
     MSSQL_SYNC_INTERVAL_SECONDS = int(os.environ.get("MSSQL_SYNC_INTERVAL_SECONDS", 10))
+
+    # Read-only ClickHouse measurements; only the dedicated worker queries this source.
+    CLICKHOUSE_ENABLED = _bool(os.environ.get("CLICKHOUSE_ENABLED"))
+    CLICKHOUSE_HOST = os.environ.get("CLICKHOUSE_HOST", "")
+    CLICKHOUSE_PORT = int(os.environ.get("CLICKHOUSE_PORT", 8123))
+    CLICKHOUSE_USER = os.environ.get("CLICKHOUSE_USER", "")
+    CLICKHOUSE_PASSWORD = os.environ.get("CLICKHOUSE_PASSWORD", "")
+    CLICKHOUSE_SECURE = _bool(os.environ.get("CLICKHOUSE_SECURE"))
+    CELL_SYNC_INTERVAL_SECONDS = int(os.environ.get("CELL_SYNC_INTERVAL_SECONDS", 300))
+    CELL_SOURCE_MAX_AGE_SECONDS = int(os.environ.get("CELL_SOURCE_MAX_AGE_SECONDS", 10800))
+    CELL_CACHE_MAX_AGE_SECONDS = int(os.environ.get(
+        "CELL_CACHE_MAX_AGE_SECONDS", max(600, CELL_SYNC_INTERVAL_SECONDS * 2 + 60)
+    ))
 
     # ── Site cache — Site table (object_160) on PostgreSQL ──────
     # Longer interval than MSSQL's — site data changes far less often
@@ -139,6 +166,7 @@ class Config:
     # Logs "Dashboard data as of: ..." on a clock-aligned schedule so
     # dashboard.log has a regular trace even between page views.
     DASHBOARD_LOG_INTERVAL_SECONDS = int(os.environ.get("DASHBOARD_LOG_INTERVAL_SECONDS", 300))
+    DASHBOARD_LIVE_INTERVAL_SECONDS = int(os.environ.get("DASHBOARD_LIVE_INTERVAL_SECONDS", 5))
 
     # ── ape_alarm cache — broader NE/connectivity alarms on object_138 ──
     # object_138 is a 10M-row foreign table with no supporting index —
@@ -167,6 +195,8 @@ class Config:
     PARTNER_CONTACT_SYNC_INTERVAL_SECONDS = int(
         os.environ.get("PARTNER_CONTACT_SYNC_INTERVAL_SECONDS", 300)
     )
+
+    WORKER_JOB_STALL_MIN_SECONDS = int(os.environ.get("WORKER_JOB_STALL_MIN_SECONDS", 300))
 
     # Shared password gate in front of Partner Contact's bulk Import button
     # (checked server-side in routes/partner_contact.py — the browser
@@ -204,6 +234,10 @@ class Config:
     PERMANENT_SESSION_LIFETIME = timedelta(seconds=int(os.environ.get("SESSION_TIMEOUT", 3600)))
 
     # ── Notifications (optional integrations) ───────────────────
+    INCIDENT_SITE_INCWO_ENABLED = _bool(os.environ.get("INCIDENT_SITE_INCWO_ENABLED"))
+    INCIDENT_SITE_INCWO_WEBHOOK_URL = os.environ.get("INCIDENT_SITE_INCWO_WEBHOOK_URL", "")
+    INCIDENT_SITE_INCWO_INTERVAL_SECONDS = int(os.environ.get("INCIDENT_SITE_INCWO_INTERVAL_SECONDS", 300))
+
     TEAMS_WEBHOOK = os.environ.get("TEAMS_WEBHOOK", "")
     TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     TELEGRAM_CHAT_IDS = os.environ.get("TELEGRAM_CHAT_IDS", "")  # comma-separated
@@ -320,6 +354,8 @@ class DevelopmentConfig(Config):
 
 
 class TestingConfig(Config):
+    INCIDENT_SITE_INCWO_ENABLED = False
+    CLICKHOUSE_ENABLED = False
     # Tests exercise enabled delivery with mocked transports, independently of local .env.
     NOTIFICATIONS_ENABLED = True
     TESTING = True

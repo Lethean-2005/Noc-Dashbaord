@@ -26,7 +26,7 @@ def start_worker(read_worker_status):
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         status = read_worker_status(instance)
-        if status.get('healthy') and is_launched_worker(status.get('pid'), process.pid):
+        if status.get('process_healthy', status.get('healthy')) and is_launched_worker(status.get('pid'), process.pid):
             print('Sync worker is running for this project.')
             return 0
         if process.poll() is not None:
@@ -49,6 +49,18 @@ def main():
     try:
         with worker_startup_lock():
             if prepare_worker_start(ROOT):
+                from app.background import optional_job_configuration_issues
+                from app.config import config_map
+
+                config = config_map[os.environ.get("APP_ENV", "default")]
+                values = {name: getattr(config, name) for name in dir(config) if name.isupper()}
+                issues = optional_job_configuration_issues(values, read_worker_status(ROOT / "instance"))
+                if issues:
+                    raise WorkerHandoffError(
+                        "; ".join(issues) + ". Stop this project worker with worker.py --stop, "
+                        "wait for shutdown, then launch the dashboard again to load .env. "
+                        "No replacement worker or notification job was started."
+                    )
                 return 0
             return start_worker(read_worker_status)
     except (WorkerHandoffError, OSError) as error:

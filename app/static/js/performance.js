@@ -336,9 +336,7 @@
             try {
                 var url = new URL(section.dataset.lazyUrl, window.location.origin);
                 url.search = window.location.search;
-                var response = await fetch(url.toString(), {cache: 'no-store'});
-                if (!response.ok) throw new Error('Unable to load trends');
-                var html = await response.text();
+                var html = await window.NocDashboardFragments.fetchText(url.toString());
                 var parsed = new DOMParser().parseFromString(html, 'text/html');
                 if (!parsed.getElementById('perfTooltip')) throw new Error('Incomplete trend response');
                 section.innerHTML = html;
@@ -348,6 +346,9 @@
                 var anchor = document.getElementById(window.location.hash.slice(1));
                 if (anchor && section.contains(anchor)) anchor.scrollIntoView({block: 'start'});
             } catch (_) {
+                // Leave retry under user control instead of observer-triggered
+                // repeated requests while a failed section stays on screen.
+                if (observer) observer.disconnect();
                 var message = section.querySelector('[data-loading-message]');
                 if (message) message.textContent = 'Unable to load trends.';
                 if (retry) retry.hidden = false;
@@ -478,7 +479,8 @@
     function swapPerformanceSection(search) {
         window.NocDashboardFragments.replace({
             selector: '#performanceSection', url: '/performance-cards' + search,
-            search: search, onUpdated: initPerformanceCards
+            search: search, onUpdated: initPerformanceCards, debounceMs: 150,
+            expectedSelector: '#perfTooltip'
         });
     }
 

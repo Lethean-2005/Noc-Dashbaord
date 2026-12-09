@@ -8,6 +8,8 @@ start() is called once from app/__init__.py::create_app(). See
 scheduler_utils.py for the shared loop/guard logic.
 """
 
+from app.services.sync_status import total_synced_rows
+from app.services.vip.vip_alarm_sync_service import VipAlarmSyncService
 from app.services.scheduler_utils import seconds_until_next_aligned_time, start_singleton_loop
 from app.services.vip.vip_site_sync_service import VipSiteSyncService
 
@@ -21,7 +23,11 @@ def start(app, interval_seconds):
     tz_name = app.config["TIMEZONE"]
 
     def _work():
-        return service.sync()
+        result = service.sync()
+        results = {"vip_site_cache": result}
+        if result is not None:
+            results["vip_alarm_cache"] = VipAlarmSyncService().sync()
+        return total_synced_rows(results)
 
     # first_run_delay applies the same offset to the first run too, not
     # just later cycles — see site_scheduler.py's start() for why.

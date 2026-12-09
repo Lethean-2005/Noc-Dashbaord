@@ -1,6 +1,6 @@
 """Data access for the Incident table (object_322) on PostgreSQL."""
 
-from app.database.connection import run_query
+from app.database.connection import run_read_query as run_query
 
 
 class IncidentRepository:

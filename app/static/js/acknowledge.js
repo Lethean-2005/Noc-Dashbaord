@@ -72,6 +72,38 @@ function closeAckModal() {
     document.getElementById('ackModalOverlay').style.display = 'none';
 }
 
+// Shared by acknowledge and clear: do not repeat a source write while navigating.
+function _guardAlarmSubmission(form, event) {
+    if (form.dataset.submitting === '1') {
+        event.preventDefault();
+        return false;
+    }
+    if (event.defaultPrevented) return false;
+    form.dataset.submitting = '1';
+    form.setAttribute('aria-busy', 'true');
+    form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(function (button) {
+        if (!button.disabled) {
+            button.dataset.submitLocked = '1';
+            button.disabled = true;
+        }
+    });
+    return true;
+}
+
+window.addEventListener('pageshow', function (event) {
+    if (!event.persisted) return;
+    ['ackForm', 'clearForm'].forEach(function (id) {
+        const form = document.getElementById(id);
+        if (!form) return;
+        delete form.dataset.submitting;
+        form.removeAttribute('aria-busy');
+        form.querySelectorAll('[data-submit-locked]').forEach(function (button) {
+            button.disabled = false;
+            delete button.dataset.submitLocked;
+        });
+    });
+});
+
 document.addEventListener('DOMContentLoaded', function () {
     const overlay = document.getElementById('ackModalOverlay');
     const form = document.getElementById('ackForm');
@@ -81,7 +113,8 @@ document.addEventListener('DOMContentLoaded', function () {
         if (event.target === overlay) closeAckModal();
     });
 
-    form.addEventListener('submit', function () {
+    form.addEventListener('submit', function (event) {
+        if (!_guardAlarmSubmission(form, event)) return;
         const name = document.getElementById('ackUsername').value.trim();
         if (name) localStorage.setItem(ACK_USERNAME_KEY, name);
     });

@@ -1,7 +1,6 @@
 /* ================================================================
    card_layout.css — "Card Layout" modal (navbar icon) + drag-and-drop
-   card reordering on .dashboard-grid pages (Overall "/" and Custom
-   "/reports/"). See app/static/js/card-layout.js.
+   card reordering on the Overall Dashboard. See app/static/js/card-layout.js.
    ================================================================ */
 
 .card-layout-overlay {
@@ -58,50 +57,6 @@
   flex-shrink: 0;
 }
 .card-layout-close:hover { background: var(--bg-search); }
-
-.card-layout-page-field {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-.card-layout-page-label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-
-/* Page picker — same compact trigger-button + .theme-dropdown/.theme-option
-   pattern and size as the navbar's Theme picker (see layout.css/theme.css),
-   not stretched to fill the row. */
-.card-layout-page-picker {
-  position: relative;
-}
-.card-layout-page-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: auto;
-  padding: 6px 10px;
-  border-radius: 3px;
-  border: 1px solid var(--border-card);
-  background: var(--bg-search);
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.card-layout-page-btn:hover { background: var(--bg-search-focus); }
-.card-layout-page-btn i { font-size: 12px; opacity: 0.7; }
-.card-layout-page-dropdown {
-  left: 0;
-  right: auto;
-  width: auto;
-  min-width: 110px;
-}
 
 .card-layout-options {
   display: grid;

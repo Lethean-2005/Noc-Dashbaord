@@ -1,0 +1,7 @@
+# Use the project virtual environment; these packages are already app dependencies.
+requests>=2.33.0
+psycopg2-binary>=2.9
+pymssql>=2.3
+SQLAlchemy>=2.0
+# Optional CPU/RSS sampler; run it on the staging server.
+psutil>=5.9

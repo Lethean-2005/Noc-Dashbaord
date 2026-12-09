@@ -58,30 +58,17 @@ function toggleFullscreen() {
     }
 }
 document.addEventListener('fullscreenchange', function () {
-    const icon = document.querySelector('button[title="Fullscreen"] i');
+    const icon = document.querySelector('button[aria-label="Fullscreen"] i, button[title="Fullscreen"] i');
     if (icon) icon.className = 'ti ' + (document.fullscreenElement ? 'ti-minimize' : 'ti-maximize');
 });
 
-// Dashboard card search — searches across BOTH pages that have cards (the
-// Overall dashboard at "/" and the Custom dashboard at "/reports" — yes,
-// that route is named "reports" for historical reasons, but the page and
-// its <title> are "Custom Dashboard"), not just whichever one you're
-// currently on. Page structure is static (these cards are all hardcoded
-// placeholders today, see the templates), so a fixed manifest here is
-// simpler and more reliable than trying to fetch/parse a page that isn't
-// even loaded. A result on the CURRENT page scrolls to + highlights it;
-// a result on the OTHER page navigates there and highlights it on arrival.
+// Search monitoring cards on the Overall Dashboard.
 document.addEventListener('DOMContentLoaded', function () {
     const searchInput = document.getElementById('global-search');
     const resultsBox = document.getElementById('search-results');
     if (!searchInput || !resultsBox) return;
 
-    // Card search only makes sense on the two pages that actually have
-    // cards (Overall "/" and Custom "/reports/"). Everywhere else — the
-    // drilldown table pages especially — the same #global-search input
-    // should only run the table-row filter above, not also open a card
-    // results dropdown searching pages the user isn't even looking at.
-    const CARD_SEARCH_PAGES = ['/', '/reports/'];
+    const CARD_SEARCH_PAGES = ['/'];
     if (!CARD_SEARCH_PAGES.includes(window.location.pathname)) return;
 
     // One icon per page (matching that page's own sidebar icon, so a search
@@ -89,7 +76,6 @@ document.addEventListener('DOMContentLoaded', function () {
     // at a glance) instead of a single generic icon for every result.
     const PAGE_ICONS = {
         '/': 'ti-layout-dashboard',
-        '/reports/': 'ti-adjustments-minus',
     };
 
     // `target` is the exact .card-title/.card-section-title text
@@ -107,14 +93,6 @@ document.addEventListener('DOMContentLoaded', function () {
         { label: 'RAN Tech Down', page: '/', pageName: 'Overall Dashboard', target: 'Tech Down' },
         { label: 'Incident', page: '/', pageName: 'Overall Dashboard' },
         { label: 'INC-WO', page: '/', pageName: 'Overall Dashboard' },
-        { label: 'Incident Site Down', page: '/reports/', pageName: 'Custom Dashboard', target: 'Current Site Down' },
-        { label: 'Alarm Site Down', page: '/reports/', pageName: 'Custom Dashboard' },
-        { label: 'Alarm Completely Site Down', page: '/reports/', pageName: 'Custom Dashboard' },
-        { label: 'Alarm Main Failure', page: '/reports/', pageName: 'Custom Dashboard' },
-        { label: 'INC-WO Site Down', page: '/reports/', pageName: 'Custom Dashboard' },
-        { label: 'Alarm DG On', page: '/reports/', pageName: 'Custom Dashboard' },
-        { label: 'INC-WO Resolved', page: '/reports/', pageName: 'Custom Dashboard' },
-        { label: 'IT NODE', page: '/reports/', pageName: 'Custom Dashboard' },
     ];
 
     function findAndHighlight(label) {
@@ -421,7 +399,7 @@ document.addEventListener('click', function (e) {
     const loadObj = (k) => { try { return JSON.parse(sessionStorage.getItem(k) || '{}'); } catch (e) { return {}; } };
     const saveObj = (k, o) => { try { sessionStorage.setItem(k, JSON.stringify(o)); } catch (e) {} };
 
-    document.addEventListener('DOMContentLoaded', function () {
+    function updateBadgeAlerts() {
         const badges = document.querySelectorAll('[data-badge-key]');
         if (badges.length === 0) return;
 
@@ -445,7 +423,9 @@ document.addEventListener('click', function (e) {
 
         saveObj(BADGE_VALS, vals);
         saveObj(BADGE_ALERTS, alerts);
-    });
+    }
+    document.addEventListener('DOMContentLoaded', updateBadgeAlerts);
+    document.addEventListener('noc:badges-updated', updateBadgeAlerts);
 
     document.addEventListener('click', function (e) {
         // Clicking anywhere in the badge-item (the number OR its label text)

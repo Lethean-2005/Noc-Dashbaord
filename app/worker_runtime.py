@@ -1,7 +1,9 @@
 """Single worker ownership, heartbeat and graceful shutdown."""
+
 import json
 import os
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -38,10 +40,45 @@ def read_worker_status(instance_path):
     except (OSError, ValueError, KeyError, TypeError):
         return {"state": "unavailable", "healthy": False, "jobs": {}}
     value["heartbeat_age_seconds"] = round(max(0, age), 1)
-    value["healthy"] = (value.get("state") == "running" and 0 <= age <= 60
-                        and bool(jobs) and all(job.get("thread_alive", False) for job in jobs.values()))
+    stalled = []
+    now = datetime.now(timezone.utc)
+    for name, job in jobs.items():
+        job["stalled"] = False
+        if job.get("state") == "running":
+            try:
+                elapsed = (now - datetime.fromisoformat(job["last_attempt_at"])).total_seconds()
+                budget = float(job.get("max_runtime_seconds") or max(300, 3 * float(job.get("interval_seconds", 0))))
+                if not 0 < budget < float("inf"):
+                    raise ValueError("Invalid runtime budget")
+                job["running_seconds"] = round(max(0, elapsed), 1)
+                job["stalled"] = elapsed < -60 or elapsed > budget
+            except (ValueError, TypeError, KeyError, OverflowError):
+                job["stalled"] = True
+            if job["stalled"]:
+                stalled.append(name)
+    value["process_healthy"] = (
+        value.get("state") == "running"
+        and 0 <= age <= 60
+        and bool(jobs)
+        and all(job.get("thread_alive", False) for job in jobs.values())
+    )
+    value["stalled_jobs"] = stalled
+    value["has_stalled_jobs"] = bool(stalled)
     value["has_job_errors"] = any(job.get("last_error") for job in jobs.values())
+    value["healthy"] = value["process_healthy"] and not stalled and not value["has_job_errors"]
     return value
+
+
+def _replace_control_file(temporary, target):
+    """Retry Windows sharing violations from brief concurrent status readers."""
+    for attempt in range(5):
+        try:
+            os.replace(temporary, target)
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.02 * (2**attempt))
 
 
 def request_worker_stop(instance_path):
@@ -49,12 +86,17 @@ def request_worker_stop(instance_path):
     status = read_worker_status(instance_path)
     if status.get("state") == "stopped":
         return True
-    if status.get("state") not in {"running", "starting", "stopping"} or status.get("heartbeat_age_seconds", 999) > 60:
+    if (
+        status.get("state") not in {"running", "starting", "stopping"}
+        or status.get("heartbeat_age_seconds", 999) > 60
+    ):
         return False
     target = Path(instance_path) / STOP_NAME
     temporary = target.with_name(f"{STOP_NAME}.{os.getpid()}.tmp")
-    temporary.write_text(json.dumps({key: status[key] for key in ("pid", "started_at")}), encoding="utf-8")
-    os.replace(temporary, target)
+    temporary.write_text(
+        json.dumps({key: status[key] for key in ("pid", "started_at")}), encoding="utf-8"
+    )
+    _replace_control_file(temporary, target)
     return True
 
 
@@ -92,27 +134,46 @@ class WorkerRuntime:
 
     def register_job(self, name, interval_seconds):
         with self.jobs_lock:
-            self.jobs[name] = {"interval_seconds": interval_seconds, "state": "waiting"}
+            floor = int(self.app.config.get("WORKER_JOB_STALL_MIN_SECONDS", 300))
+            if floor <= 0:
+                raise ValueError("WORKER_JOB_STALL_MIN_SECONDS must be positive")
+            self.jobs[name] = {
+                "interval_seconds": interval_seconds, "state": "waiting",
+                "max_runtime_seconds": max(floor, interval_seconds * 3),
+            }
 
     def record_job(self, name, **changes):
         with self.jobs_lock:
             self.jobs[name].update(changes)
 
     def write_status(self):
-        threads = {thread.name: thread.is_alive() for thread in self.app.extensions.get("scheduler_threads", [])}
+        threads = {
+            thread.name: thread.is_alive()
+            for thread in self.app.extensions.get("scheduler_threads", [])
+        }
         with self.jobs_lock:
-            jobs = {name: {**value, "thread_alive": threads.get(name, False)}
-                    for name, value in self.jobs.items()}
-        status = {"pid": os.getpid(), "state": self.state, "started_at": self.started_at,
-                  "heartbeat_at": utc_now(), "timezone": self.app.config["TIMEZONE"], "jobs": jobs}
+            jobs = {
+                name: {**value, "thread_alive": threads.get(name, False)}
+                for name, value in self.jobs.items()
+            }
+        status = {
+            "pid": os.getpid(),
+            "state": self.state,
+            "started_at": self.started_at,
+            "heartbeat_at": utc_now(),
+            "timezone": self.app.config["TIMEZONE"],
+            "jobs": jobs,
+        }
         target = Path(self.app.instance_path) / STATUS_NAME
         temporary = target.with_name(f"{STATUS_NAME}.{os.getpid()}.tmp")
         temporary.write_text(json.dumps(status), encoding="utf-8")
-        os.replace(temporary, target)
+        _replace_control_file(temporary, target)
 
     def check_stop_request(self):
         try:
-            request = json.loads((Path(self.app.instance_path) / STOP_NAME).read_text(encoding="utf-8"))
+            request = json.loads(
+                (Path(self.app.instance_path) / STOP_NAME).read_text(encoding="utf-8")
+            )
             if request.get("pid") == os.getpid() and request.get("started_at") == self.started_at:
                 self.request_stop()
         except (OSError, ValueError, AttributeError):

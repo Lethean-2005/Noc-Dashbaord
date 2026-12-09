@@ -113,13 +113,18 @@ def test_mismatched_heartbeat_never_receives_stop_request(monkeypatch, roots):
     assert state['stops'] == []
 
 
-def test_waiting_for_inflight_work_does_not_force_stop(monkeypatch, roots):
+def test_stuck_handoff_uses_verified_termination_after_timeout(monkeypatch, roots):
     state = configure(monkeypatch, roots[0])
     monkeypatch.setattr(handoff, 'request_worker_stop', lambda path: True)
     monkeypatch.setattr(handoff, 'HANDOFF_TIMEOUT', 0)
-    with pytest.raises(handoff.WorkerHandoffError, match='still finishing'):
-        handoff.prepare_worker_start(roots[1])
-    assert state['busy'] is True
+    terminated = []
+    def terminate(expected):
+        terminated.append(expected)
+        state['busy'] = False
+    monkeypatch.setattr(handoff, 'terminate_verified_worker', terminate)
+    assert handoff.prepare_worker_start(roots[1]) is False
+    assert terminated == [owner(roots[0])]
+    assert state['busy'] is False
 
 
 def test_launcher_only_accepts_its_own_new_worker_pid(tmp_path, monkeypatch):
@@ -250,3 +255,107 @@ def test_concurrent_launchers_are_serialized(monkeypatch):
     assert entered.is_set()
     assert not errors
     assert not thread.is_alive()
+
+
+def test_failed_termination_blocks_replacement(monkeypatch, roots):
+    configure(monkeypatch, roots[0])
+    monkeypatch.setattr(handoff, 'request_worker_stop', lambda path: True)
+    monkeypatch.setattr(handoff, 'HANDOFF_TIMEOUT', 0)
+    monkeypatch.setattr(handoff, 'terminate_verified_worker', lambda owner: None)
+    with pytest.raises(handoff.WorkerHandoffError, match='still occupied'):
+        handoff.prepare_worker_start(roots[1])
+
+
+def test_forced_shutdown_requires_creation_identity():
+    with pytest.raises(handoff.WorkerHandoffError, match='creation time'):
+        handoff.terminate_verified_worker({'pid': 123, 'command_line': 'python worker.py'})
+
+
+def test_ctrl_c_shutdown_uses_verified_fallback(monkeypatch, roots):
+    state = configure(monkeypatch, roots[1])
+    monkeypatch.setattr(handoff, 'worker_startup_lock', nullcontext)
+    monkeypatch.setattr(handoff, 'request_worker_stop', lambda path: True)
+    monkeypatch.setattr(handoff, 'HANDOFF_TIMEOUT', 0)
+    def terminate(expected):
+        assert expected == owner(roots[1])
+        state['busy'] = False
+    monkeypatch.setattr(handoff, 'terminate_verified_worker', terminate)
+    assert handoff.stop_current_worker(roots[1]) is True
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows process-handle verification')
+@pytest.mark.parametrize('identity_changed', [False, True])
+def test_real_stuck_worker_handle_verification(monkeypatch, roots, identity_changed):
+    old, _ = roots
+    with socket.socket() as reservation:
+        reservation.bind(('127.0.0.1', 0))
+        port = reservation.getsockname()[1]
+    (old / 'instance' / 'saved-data.db').write_bytes(b'keep-saved-data')
+    (old / 'worker.py').write_text(
+        "import socket,sys,time\n"
+        "s=socket.socket();s.bind(('127.0.0.1',int(sys.argv[1])));s.listen(1)\n"
+        "print('ready',flush=True)\n"
+        "while True: time.sleep(1)\n"
+    )
+    process = subprocess.Popen([sys.executable, str(old / 'worker.py'), str(port)],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        assert process.stdout.readline().strip() == 'ready'
+        monkeypatch.setattr(handoff, '_LOCK_PORT', port)
+        original = handoff.read_lock_owner()
+        assert original['creation_time']
+        if identity_changed:
+            changed = dict(original, creation_time='different-session')
+            monkeypatch.setattr(handoff, 'read_lock_owner', lambda: changed)
+            with pytest.raises(handoff.WorkerHandoffError, match='identity changed'):
+                handoff.terminate_verified_worker(original)
+            assert process.poll() is None
+        else:
+            monkeypatch.setattr(handoff, 'HANDOFF_TIMEOUT', 0)
+            handoff.wait_for_worker_exit(original)
+            process.wait(timeout=5)
+            assert handoff.port_is_available()
+        assert (old / 'instance' / 'saved-data.db').read_bytes() == b'keep-saved-data'
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=5)
+        process.stdout.close()
+        process.stderr.close()
+
+
+
+def test_temporary_job_error_does_not_restart_live_current_worker(monkeypatch,roots):
+    state=configure(monkeypatch,roots[1],{
+        "pid":41,"healthy":False,"process_healthy":True,"has_stalled_jobs":False,
+        "heartbeat_age_seconds":1,"state":"running","has_job_errors":True,
+    })
+    assert handoff.prepare_worker_start(roots[1]) is True
+    assert state["stops"]==[]
+
+
+def test_stalled_current_worker_is_not_reused(monkeypatch,roots):
+    state=configure(monkeypatch,roots[1],{
+        "pid":41,"healthy":False,"process_healthy":True,"has_stalled_jobs":True,
+        "heartbeat_age_seconds":1,"state":"running",
+    })
+    assert handoff.prepare_worker_start(roots[1]) is False
+    assert state["stops"]==[roots[1]/"instance"]
+
+
+def test_launcher_refuses_to_hide_missing_enabled_cell_job(monkeypatch, tmp_path, capsys):
+    from scripts import ensure_sync_worker as launcher
+    from app.config import config_map
+
+    monkeypatch.setattr(launcher, "ROOT", tmp_path)
+    monkeypatch.setattr(handoff, "worker_startup_lock", nullcontext)
+    monkeypatch.setattr(handoff, "prepare_worker_start", lambda root: True)
+    monkeypatch.setattr("app.worker_runtime.read_worker_status", lambda path: {"jobs": {}})
+    monkeypatch.setattr(launcher, "start_worker", lambda *_: pytest.fail("Started duplicate worker"))
+    selected=config_map[__import__("os").environ.get("APP_ENV", "default")]
+    monkeypatch.setattr(selected, "CLICKHOUSE_ENABLED", True)
+    monkeypatch.setattr(selected, "CLICKHOUSE_HOST", "test.invalid")
+    monkeypatch.setattr(selected, "CELL_SYNC_INTERVAL_SECONDS", 300)
+    assert launcher.main() == 1
+    output=capsys.readouterr().out
+    assert "cell-kpi-sync" in output and "worker.py --stop" in output

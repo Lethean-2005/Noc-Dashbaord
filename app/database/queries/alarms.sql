@@ -9,14 +9,34 @@
 -- unlike EZE/TCT (each already scoped to a single owner), ISP POP mixes
 -- Telcotech- and Ezecom-owned sites in the same card/drilldown, so the
 -- drilldown table colors each row's Owner cell by this value.
+-- POP totals use distinct active inventory IPs, not repeated alarm join rows.
+-- SQL SUM ignores missing counts; all-missing counts remain NULL.
+WITH DeviceCounts AS (
+    SELECT CODE, IP,
+           MAX(Subscribers) AS Subscribers, MAX(Enterprise) AS Enterprise,
+           CASE WHEN COUNT(DISTINCT Subscribers) > 1 OR MIN(Subscribers) < 0 THEN 1 ELSE 0 END AS SubscriberConflict,
+           CASE WHEN COUNT(DISTINCT Enterprise) > 1 OR MIN(Enterprise) < 0 THEN 1 ELSE 0 END AS EnterpriseConflict
+    FROM noc.TBL_ISPDEV
+    WHERE COALESCE(IS_REMOVED, 0) = 0
+      AND NULLIF(LTRIM(RTRIM(IP)), '') IS NOT NULL
+    GROUP BY CODE, IP
+), PopCounts AS (
+    SELECT CODE,
+           CASE WHEN MAX(SubscriberConflict) = 1 THEN NULL ELSE SUM(CAST(Subscribers AS bigint)) END AS Subscribers,
+           CASE WHEN MAX(EnterpriseConflict) = 1 THEN NULL ELSE SUM(CAST(Enterprise AS bigint)) END AS Enterprise
+    FROM DeviceCounts
+    GROUP BY CODE
+)
 SELECT p.ID, p.AlarmName, pop.NAME AS pop_name, pop.NCODE AS pop_code,
        p.DeviceName, p.IPAddress, p.DownTime, p.RestoredTime,
        p.Status, pop.Province, pop.PRO_OWNER AS pro_owner, p.PROBLEM_DETAILS, p.NOTE,
        p.INTERFACE, p.RTID, p.SourceGroup, p.ADD_INFO,
-       p.ACK, p.AB, p.MB, p.MD
+       p.ACK, p.AB, p.MB, p.MD,
+       totals.Subscribers AS Subscribers, totals.Enterprise AS Enterprise
 FROM noc.TBL_PPD p
 LEFT JOIN noc.TBL_ISPDEV isp ON p.IPAddress = isp.IP
 LEFT JOIN noc.TBL_POP pop   ON isp.CODE   = pop.NCODE
+LEFT JOIN PopCounts totals ON totals.CODE = pop.NCODE
 WHERE p.AlarmName IN ('POP/PON DOWN', 'POP/PON POWER')
   AND (p.Status = 1 OR p.RestoredTime IS NULL)
   AND pop.NAME IS NOT NULL AND pop.NCODE IS NOT NULL;
@@ -26,7 +46,8 @@ SELECT p.ID, p.AlarmName, SUBSTRING(p.AlarmName, 5, 200) AS alarm_type,
        p.DeviceName, p.IPAddress, p.DownTime, p.RestoredTime, p.Status,
        p.PROBLEM_DETAILS, p.NOTE, p.INTERFACE, p.RTID, p.SourceGroup, p.ADD_INFO,
        p.ACK, p.AB, p.MB, p.MD,
-       pop.NAME AS pop_name, pop.NCODE AS pop_code, pop.Province
+       pop.NAME AS pop_name, pop.NCODE AS pop_code, pop.Province,
+       isp.Subscribers AS Subscribers, isp.Enterprise AS Enterprise
 FROM noc.TBL_PPD p
 LEFT JOIN noc.TBL_ISPDEV isp ON p.IPAddress = isp.IP
 LEFT JOIN noc.TBL_POP pop   ON isp.CODE   = pop.NCODE
@@ -37,7 +58,8 @@ SELECT p.ID, p.AlarmName, LOWER(SUBSTRING(p.AlarmName, 5, 200)) AS alarm_type,
        p.DeviceName, p.IPAddress, p.DownTime, p.RestoredTime, p.Status,
        p.PROBLEM_DETAILS, p.NOTE, p.INTERFACE, p.RTID, p.SourceGroup, p.ADD_INFO,
        p.ACK, p.AB, p.MB, p.MD,
-       pop.NAME AS pop_name, pop.NCODE AS pop_code, pop.Province
+       pop.NAME AS pop_name, pop.NCODE AS pop_code, pop.Province,
+       isp.Subscribers AS Subscribers, isp.Enterprise AS Enterprise
 FROM noc.TBL_PPD p
 LEFT JOIN noc.TBL_ISPDEV isp ON p.IPAddress = isp.IP
 LEFT JOIN noc.TBL_POP pop   ON isp.CODE   = pop.NCODE

@@ -1,6 +1,6 @@
 """Data access for the broader NE/connectivity alarm feed (object_138) on PostgreSQL."""
 
-from app.database.connection import run_query
+from app.database.connection import run_read_query as run_query
 
 
 class ApeAlarmRepository:

@@ -1,0 +1,18 @@
+{% macro entity_filter(kind, title, selected, all_label) %}
+<div class="cell-vendor-field cell-entity-field">
+  <span id="cell-{{ kind }}-label">{{ title }}</span>
+  <details class="date-filter cell-select-filter {% if kind == 'vendor' %}cell-vendor-filter{% endif %}" data-cell-select="{{ kind }}" data-all-label="{{ all_label }}">
+    <summary class="btn-export cell-button cell-vendor-trigger" aria-labelledby="cell-{{ kind }}-label cell-{{ kind }}-value"><span id="cell-{{ kind }}-value">{{ selected[0] if selected|length == 1 else ('Selected (' ~ selected|length ~ ')' if selected else all_label) }}</span><i class="ti ti-chevron-down" aria-hidden="true"></i></summary>
+    <div class="cell-selected-inputs">{% for value in selected %}<input type="hidden" name="{{ kind }}" value="{{ value }}">{% endfor %}</div>
+    <div class="cell-select-panel" role="group" aria-label="{{ title }} options">
+      <input type="search" class="cell-option-search" aria-label="Search {{ title|lower }}" placeholder="Search {{ title|lower }}" autocomplete="off">
+      <div class="cell-selection-count" aria-live="polite">{{ 'Selected (' ~ selected|length ~ ')' if selected else all_label }}</div>
+      <label class="cell-select-all"><input type="checkbox" data-select-all {% if not selected %}checked{% endif %}><span>{{ all_label }}</span></label>
+      <div class="cell-select-scroll"><div class="cell-select-options"></div></div>
+      <button type="button" class="cell-options-more" hidden>Load more</button>
+      <p class="cell-options-message" role="status"></p>
+      <div class="cell-select-actions"><button type="button" data-select-clear>Clear</button><button type="button" data-select-done>Done</button><button type="button" data-select-apply>Apply</button></div>
+    </div>
+  </details>
+</div>
+{% endmacro %}

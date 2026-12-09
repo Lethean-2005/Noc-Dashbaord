@@ -87,14 +87,14 @@ class IncidentReportRepository:
             conn.close()
 
     def update(self, report_id, fields, now):
-        """Returns True if a row with this id existed and was updated.
+        """Update Draft fields atomically; a concurrent Final transition rejects the write.
         Never touches `status` — see _FORM_UPDATE_COLUMNS above."""
         conn = get_cache_conn()
         try:
             assignments = ", ".join(f"{c} = ?" for c in _FORM_UPDATE_COLUMNS)
             values = {**fields, "updated_at": now}
             cur = conn.execute(
-                f"UPDATE incident_reports SET {assignments} WHERE id = ?",
+                f"UPDATE incident_reports SET {assignments} WHERE id = ? AND COALESCE(status, 'Draft') <> 'Final'",
                 [values.get(c) for c in _FORM_UPDATE_COLUMNS] + [report_id],
             )
             conn.commit()

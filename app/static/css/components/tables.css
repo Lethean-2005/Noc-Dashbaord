@@ -55,6 +55,15 @@
   color: var(--text-muted);
 }
 
+.table-scope-note {
+  margin: 4px 0 12px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
 .row-cap-notice {
   font-size: 12px;
   color: var(--text-muted);
@@ -2336,3 +2345,12 @@ table:is(.alarm-table, .pc-grid, .pc-mini-table, .pc-escalation-table, .perf-tim
 .date-filter-form .dp-grid,
 .date-filter-form .dp-week-row { grid-template-columns:repeat(7, minmax(0, 1fr)); }
 .date-filter-form .dp-day { max-width:100%; }
+
+/* Virtual spacers represent offscreen rows without painting their cells. */
+.alarm-table > tbody > .table-window-spacer > td {
+  padding: 0;
+  border: 0;
+  line-height: 0;
+  background: transparent;
+}
+.alarm-table-wrap:has(.table-window-spacer) { overflow-anchor: none; }

@@ -30,6 +30,12 @@ INCLUDE_PATHS = [
     "vm_setup.md",
     ".env.example",
     ".gitignore",
+    "docs/Noc-Dashboard-Detailed-User-Guide.pdf",
+    "docs/Noc-Dashboard-Feature-User-Guide.pdf",
+    "docs/Noc-Dashboard-Feature-Report.pdf",
+    "docs/Noc-Dashboard-User-Demo-Guide.pdf",
+    "docs/Noc-Dashboard-Query-Data-Reference.pdf",
+    "docs/Noc-Dashboard-Virtual-Machine-Setup.pdf",
 ]
 
 # Still skipped even inside an included path — generated/local-only, never

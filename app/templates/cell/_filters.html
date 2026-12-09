@@ -1,0 +1,55 @@
+  <form class="cell-filters" method="get" data-options-url="{{ url_for('cell.filter_options') }}" data-vendors="{{ vendor_choices|tojson|forceescape }}" data-selection-limit="{{ selection_limit }}" data-history-days="{{ history_days }}">
+  {% from "cell/_entity_filter.html" import entity_filter %}
+  {{ entity_filter('vendor', 'Vendor', selected_vendors, 'All vendors') }}
+  {{ entity_filter('site', 'Site code', selected_sites, 'All sites') }}
+  {{ entity_filter('cell', 'Cell', selected_cells, 'All cells') }}
+  <div class="cell-vendor-field">
+    <span id="cell-time-label">Time range</span>
+    <details class="date-filter cell-time-filter">
+      <summary class="btn-export cell-button cell-vendor-trigger" aria-labelledby="cell-time-label cell-time-value">
+        {% if not time_range %}<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-calendar-sync" aria-hidden="true"><path d="M11 10v4h4"/><path d="m11 14 1.535-1.605a5 5 0 0 1 8 1.5"/><path d="M16 2v3"/><path d="m21 18-1.535 1.605a5 5 0 0 1-8-1.5"/><path d="M21 22v-4h-4"/><path d="M21 8.517V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.517"/><path d="M3 9h4"/><path d="M8 2v3"/></svg>{% else %}<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-calendar-range" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M16 2v3"/><path d="M3 9h18"/><path d="M8 2v3"/><path d="M17 13h-6"/><path d="M13 17H7"/><path d="M7 13h.01"/><path d="M17 17h.01"/></svg>{% endif %}
+        <span id="cell-time-value">{{ time_range_label }}</span>
+        <i class="ti ti-chevron-down" aria-hidden="true"></i>
+      </summary>
+      <input type="hidden" name="time_range" value="{{ time_range }}">
+      <input type="hidden" name="from" value="{{ time_from if time_range == 'custom' else '' }}">
+      <input type="hidden" name="to" value="{{ time_to if time_range == 'custom' else '' }}">
+      <div class="cell-time-panel" role="group" aria-label="Time range options">
+        <div class="cell-time-columns">
+          <section class="cell-time-absolute" aria-labelledby="cell-absolute-title">
+            <h3 id="cell-absolute-title">Absolute time range</h3>
+            <label for="cell-time-from">From</label>
+            <div class="cell-time-input"><input id="cell-time-from" value="{{ time_from }}" placeholder="Select date and time" autocomplete="off" maxlength="64"><button type="button" data-calendar="cell-time-from" aria-label="Choose From date"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-calendar-range" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M16 2v3"/><path d="M3 9h18"/><path d="M8 2v3"/><path d="M17 13h-6"/><path d="M13 17H7"/><path d="M7 13h.01"/><path d="M17 17h.01"/></svg></button></div>
+            <label for="cell-time-to">To</label>
+            <div class="cell-time-input"><input id="cell-time-to" value="{{ time_to }}" placeholder="Select date and time" autocomplete="off" maxlength="64"><button type="button" data-calendar="cell-time-to" aria-label="Choose To date"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-calendar-range" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M16 2v3"/><path d="M3 9h18"/><path d="M8 2v3"/><path d="M17 13h-6"/><path d="M13 17H7"/><path d="M7 13h.01"/><path d="M17 17h.01"/></svg></button></div>
+
+            <div class="cell-time-apply-row"><button type="button" class="cell-time-tool" data-copy-range aria-label="Copy time range" title="Copy time range"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="lucide lucide-files"><path d="M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8"/><path d="M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z"/><path d="M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1"/></svg></button><button type="button" class="cell-time-tool" data-paste-range aria-label="Paste time range" title="Paste time range"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="lucide lucide-clipboard-list"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg></button><button type="button" class="cell-time-apply">Apply time range</button></div>
+            <p class="cell-time-error" role="alert" hidden></p>
+            <div class="cell-time-recent"><p>Recently used time ranges will appear here after you apply a range.</p><div data-recent-ranges></div></div>
+            <p class="cell-time-help">Use <code>now-2d</code>, <code>now</code>, or <code>YYYY-MM-DD HH:MM:SS</code>. Measurements remain hourly; only cached hours are available.</p>
+          </section>
+          <section class="cell-time-quick" aria-label="Quick ranges">
+            <div class="cell-time-search"><i class="ti ti-search" aria-hidden="true"></i><input type="search" placeholder="Search quick ranges" aria-label="Search quick ranges"></div>
+            <div class="cell-time-quick-list">
+              <button type="button" data-time-range="" {% if not time_range %}aria-current="true"{% endif %}><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-calendar-sync" aria-hidden="true"><path d="M11 10v4h4"/><path d="m11 14 1.535-1.605a5 5 0 0 1 8 1.5"/><path d="M16 2v3"/><path d="m21 18-1.535 1.605a5 5 0 0 1-8-1.5"/><path d="M21 22v-4h-4"/><path d="M21 8.517V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.517"/><path d="M3 9h4"/><path d="M8 2v3"/></svg><span>Latest available hour</span></button>
+              {% for value, minutes, label in time_ranges %}<button type="button" data-time-range="{{ value }}" {% if time_range == value %}aria-current="true"{% endif %}>{{ label }}</button>{% endfor %}
+            </div>
+          </section>
+        </div>
+        <div class="cell-calendar" role="dialog" aria-label="Select a time range" hidden>
+          <div class="cell-calendar-heading"><span>Select a time range</span><button type="button" data-calendar-close aria-label="Close calendar">&#215;</button></div>
+          <div class="cell-calendar-month"><button type="button" data-calendar-month="-1" aria-label="Previous month">&#8249;</button><strong aria-live="polite"></strong><button type="button" data-calendar-month="1" aria-label="Next month">&#8250;</button></div>
+          <div class="cell-calendar-week" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+          <div class="cell-calendar-days" role="group" aria-label="Calendar dates"></div>
+        </div>
+        <footer class="cell-time-footer"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="lucide lucide-globe-clock"><path d="M15.5 15.758A14.5 14.5 0 0 1 12.001 22 10 10 0 0 1 9.5 2.316"/><path d="M17 5.5v1.7l1 .625"/><path d="M2 12h7.5"/><path d="M21.678 14.5a10 10 0 0 1-9.677 7.5 14.48 14.48 0 0 1-4.009-10 16 16 0 0 1 .307-3"/><circle cx="17" cy="7" r="5"/></svg><span>Cambodia Time</span><span>Asia/Phnom_Penh</span><strong>UTC+07:00</strong></footer>
+      </div>
+    </details>
+  </div>
+  <label class="cell-search">Search within selection<input name="q" type="search" maxlength="120" value="{{ search }}" placeholder="Search cells or site codes">
+  </label>
+  <input type="hidden" name="metric" value="{{ kpi.key }}">
+  <input type="hidden" name="status" value="{{ status }}">
+  <button class="btn-export cell-button">Apply filters</button>
+  <a class="cell-reset" href="{{ url_for(page_endpoint, metric=kpi.key) }}">Clear filters</a>
+  </form>

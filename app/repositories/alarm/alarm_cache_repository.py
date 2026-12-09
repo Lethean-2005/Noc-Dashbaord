@@ -16,6 +16,8 @@ class AlarmCacheRepository(BaseCacheRepository):
         "pop_code",
         "province",
         "pro_owner",
+        "subscriber_impact",
+        "enterprise_impact",
         "down_time",
         "restored_time",
         "root_cause",
@@ -30,3 +32,11 @@ class AlarmCacheRepository(BaseCacheRepository):
         "md",
     )
     order_by = "down_time DESC"
+
+    def replace_all(self, table, rows):
+        # Existing alarm producers may omit these optional POP-only fields.
+        rows = [
+            {"subscriber_impact": None, "enterprise_impact": None, **row}
+            for row in rows
+        ]
+        return super().replace_all(table, rows)

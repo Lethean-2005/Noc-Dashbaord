@@ -7,6 +7,8 @@ start() is called once from app/__init__.py::create_app(). See
 scheduler_utils.py for the shared loop/guard logic.
 """
 
+from app.services.sync_status import total_synced_rows
+from app.services.vip.vip_alarm_sync_service import VipAlarmSyncService
 from app.services.scheduler_utils import seconds_until_next_aligned_time, start_singleton_loop
 from app.services.site.site_sync_service import SiteSyncService
 
@@ -20,13 +22,18 @@ def start(app, interval_seconds):
     tz_name = app.config["TIMEZONE"]
 
     def _work():
-        n1 = service.sync()
-        n2 = service.sync_technology()
-        n3 = service.sync_ne_nms()
-        n4 = service.sync_ran_vendor()
-        n5 = service.sync_counterparty()
-        n6 = service.sync_ran_name()
-        return (n1 or 0) + (n2 or 0) + (n3 or 0) + (n4 or 0) + (n5 or 0) + (n6 or 0)
+        results = {"site_cache": service.sync()}
+        if results["site_cache"] is not None:
+            # Classification changes must reach VIP before unrelated lookups run.
+            results["vip_alarm_cache"] = VipAlarmSyncService().sync()
+        results.update({
+            "site_technology_cache": service.sync_technology(),
+            "ne_nms_lookup_cache": service.sync_ne_nms(),
+            "site_ran_vendor_cache": service.sync_ran_vendor(),
+            "counterparty_cache": service.sync_counterparty(),
+            "site_ran_name_cache": service.sync_ran_name(),
+        })
+        return total_synced_rows(results)
 
     # first_run_delay applies this same offset to the very first run too —
     # without it, a fresh app restart fires every job's first cycle

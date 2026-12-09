@@ -27,6 +27,10 @@ def create_app(env=None, instance_path=None, *, process_role="web"):
     app = Flask(__name__, instance_relative_config=True, instance_path=instance_path)
     app.config.from_object(config_map[env])
     app.config["PROCESS_ROLE"] = process_role
+    if env == "production":
+        secret = app.config.get("SECRET_KEY")
+        if not secret or (isinstance(secret, str) and secret.strip() in {"", "change-me"}):
+            raise RuntimeError("Set a private SECRET_KEY before starting in production mode")
 
     os.makedirs(app.instance_path, exist_ok=True)
 
@@ -63,6 +67,9 @@ def _register_extensions(app):
 
 
 def _register_blueprints(app):
+    from app.routes.cell import bp as cell_bp
+
+    app.register_blueprint(cell_bp)
     from app.routes.congestion_blacklist import congestion_blacklist_bp
     from app.routes.dashboard import dashboard_bp
     from app.routes.help import help_bp

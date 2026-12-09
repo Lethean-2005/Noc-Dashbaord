@@ -7,6 +7,7 @@ start() is called once from app/__init__.py::create_app(). See
 scheduler_utils.py for the shared loop/guard logic.
 """
 
+from app.services.sync_status import total_synced_rows
 from app.services.scheduler_utils import seconds_until_next_aligned_time, start_singleton_loop
 from app.services.site.site_lookup_sync_service import SiteLookupSyncService
 
@@ -19,11 +20,14 @@ def start(app, interval_seconds):
     service = SiteLookupSyncService()
     tz_name = app.config["TIMEZONE"]
 
+    def _work():
+        return total_synced_rows({"site_lookup_cache": service.sync()})
+
     # first_run_delay applies the same offset to the first run too, not
     # just later cycles — see site_scheduler.py's start() for why.
     start_singleton_loop(
         app,
-        service.sync,
+        _work,
         interval_seconds,
         thread_name="site-lookup-cache-sync",
         log_message=f"Site lookup cache sync scheduler started (every {interval_seconds}s)",

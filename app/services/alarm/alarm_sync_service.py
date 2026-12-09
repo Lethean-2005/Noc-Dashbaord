@@ -15,6 +15,8 @@ from zoneinfo import ZoneInfo
 
 from flask import current_app
 
+from app.services.sync_status import total_synced_rows
+from app.services.alarm.pop_impact import impact_value
 from app.repositories.alarm.alarm_cache_repository import AlarmCacheRepository
 from app.repositories.alarm.alarm_repository import AlarmRepository
 from app.repositories.alarm.congestion_flap_cache_repository import CongestionFlapCacheRepository
@@ -125,17 +127,21 @@ class AlarmSyncService:
         self.cache_repository = cache_repository or AlarmCacheRepository()
         self.flap_cache_repository = flap_cache_repository or CongestionFlapCacheRepository()
 
-    def sync_all(self):
+    def sync_all(self, *, strict=False):
         """Refresh all 4 cache tables from MSSQL. Called every
         MSSQL_SYNC_INTERVAL_SECONDS by app/services/alarm/alarm_scheduler.py.
-        Returns the total row count synced across all 4 tables (a table
+        With strict=True, reports any failed source after attempting all four tables.
+        The default retains the legacy total row count (a table
         that failed contributes 0, same as an empty result — its own error
         is already logged by _sync_one() below) so the scheduler can report
         one combined "Total" line for the whole cycle."""
-        total = 0
-        for table, fetch_name, alarm_field in _JOBS:
-            total += self._sync_one(table, fetch_name, alarm_field) or 0
-        return total
+        results = {
+            table: self._sync_one(table, fetch_name, alarm_field)
+            for table, fetch_name, alarm_field in _JOBS
+        }
+        if strict:
+            return total_synced_rows(results)
+        return sum(count or 0 for count in results.values())
 
     def sync_congestion_history(self, history_weeks=None):
         """Full historical refill of congestion_history_cache — every
@@ -355,6 +361,8 @@ class AlarmSyncService:
             "pop_code": row.get("pop_code") or "",
             "province": row.get("Province") or "",
             "pro_owner": pro_owner,
+            "subscriber_impact": impact_value(row.get("Subscribers")),
+            "enterprise_impact": impact_value(row.get("Enterprise")),
             "down_time": str(row.get("DownTime") or ""),
             "restored_time": str(row.get("RestoredTime") or ""),
             "root_cause": row.get("PROBLEM_DETAILS") or row.get("PROBABLE_CAUSE") or "",

@@ -34,13 +34,16 @@ document.addEventListener('DOMContentLoaded', () => {
   // "Configured Mentor Sites" table), and querying globally grabbed
   // whichever came first in the DOM regardless of which table it actually
   // belonged to.
+  const windows = new WeakMap();
   function initTableSearch(wrap) {
+    const previous = windows.get(wrap);
+    if (previous) { previous.destroy(); windows.delete(wrap); }
     const table = wrap.querySelector('.alarm-table');
     if (!table) return;
     if (initiallyFilledTables.has(table)) initiallyFilledTables.delete(table);
     else fillBlankCells(table);
     let header = wrap.previousElementSibling;
-    while (header && header.classList.contains('row-cap-notice')) header = header.previousElementSibling;
+    while (header && (header.classList.contains('row-cap-notice') || header.classList.contains('table-scope-note'))) header = header.previousElementSibling;
     if (!header || !header.classList.contains('alarm-header')) return;
     const countEl = header.querySelector('.alarm-row-count');
 
@@ -78,18 +81,22 @@ document.addEventListener('DOMContentLoaded', () => {
     noMatches.appendChild(noMatchesCell);
     table.tBodies[0].appendChild(noMatches);
 
+    const rowWindow = window.NocTableWindow && window.NocTableWindow(wrap, table, rows, noMatches);
+    if (rowWindow) windows.set(wrap, rowWindow);
     let previousQuery;
     function applySearch() {
         const q = search.value.trim().toLowerCase();
         if (q === previousQuery) return;
         previousQuery = q;
         let visible = 0;
+        const matches = [];
         rows.forEach((row, i) => {
           const match = !q || rowText[i].includes(q);
           const display = match ? '' : 'none';
-          if (row.style.display !== display) row.style.display = display;
-          if (match) visible++;
+          if (!rowWindow && row.style.display !== display) row.style.display = display;
+          if (match) { visible++; matches.push(row); }
         });
+        if (rowWindow) rowWindow.filter(matches);
         noMatches.hidden = visible !== 0;
         if (countEl) countEl.textContent = `${visible} record${visible === 1 ? '' : 's'}`;
     }

@@ -6,7 +6,7 @@ each synced into its own local cache table by its own background scheduler
 (see app/__init__.py's _BACKGROUND_JOBS).
 ═══════════════════════════════════════════════════════════════ #} {# Row 1 —
 equal cards: VVIP Site | Mentor Site | ISP POP / EZE | IP Telcotech/Cellcard #}
-<div class="dashboard-grid">
+<div class="dashboard-grid" data-live-badges-url="{{ url_for('dashboard.live_badges') }}" data-live-interval="{{ config.get('DASHBOARD_LIVE_INTERVAL_SECONDS', 5) }}">
   {% if features.FEATURE_VVIP_SITE %}
   <!-- VVIP Site — live from PostgreSQL (object_138 joined to object_160.site_strategic_type) -->
   <div class="card">
@@ -875,5 +875,5 @@ equal cards: VVIP Site | Mentor Site | ISP POP / EZE | IP Telcotech/Cellcard #}
     </div>
   </div>
   {% endif %}
-  {% include "dashboard/partials/graph_cards.html" %}
+  {% if include_graph_cards is not defined or include_graph_cards %}{% include "dashboard/partials/graph_cards.html" %}{% endif %}
 </div>

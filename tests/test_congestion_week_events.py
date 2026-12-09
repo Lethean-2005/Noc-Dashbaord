@@ -147,23 +147,28 @@ def test_weekly_events_browser_search_summary_and_complete_export(app):
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(f"http://127.0.0.1:{server.server_port}" + event_url(), wait_until="networkidle")
-            visible_rows = page.locator(".alarm-table > tbody > tr:not(.empty-row):visible")
-            playwright.expect(visible_rows).to_have_count(1051)
+            visible_rows = page.locator(".alarm-table > tbody > tr:not(.empty-row):not(.table-window-spacer):visible")
+            playwright.expect(page.locator('.alarm-table')).to_have_attribute('aria-rowcount', '1052')
+            assert 0 < visible_rows.count() < 100
             search = page.get_by_label("Search congestion records", exact=True)
             search.fill("DEVICE-24")
-            playwright.expect(visible_rows).to_have_count(42)
+            playwright.expect(page.locator('.alarm-table')).to_have_attribute('aria-rowcount', '43')
+            assert 0 < visible_rows.count() <= 42
+            assert all('DEVICE-24' in text for text in visible_rows.all_text_contents())
             playwright.expect(page.locator(".alarm-row-count")).to_have_text("42 records")
             search.fill("no-such-congestion-event")
             playwright.expect(visible_rows).to_have_count(0)
             playwright.expect(page.locator(".search-empty-row")).to_be_visible()
             search.fill("")
-            playwright.expect(visible_rows).to_have_count(1051)
+            playwright.expect(page.locator('.alarm-table')).to_have_attribute('aria-rowcount', '1052')
+            assert 0 < visible_rows.count() < 100
             page.get_by_role("link", name="Interface summary", exact=True).click()
             page.wait_for_load_state("networkidle")
             playwright.expect(visible_rows).to_have_count(25)
             page.get_by_role("link", name="All alarm events", exact=True).click()
             page.wait_for_load_state("networkidle")
-            playwright.expect(visible_rows).to_have_count(1051)
+            playwright.expect(page.locator('.alarm-table')).to_have_attribute('aria-rowcount', '1052')
+            assert 0 < visible_rows.count() < 100
             with page.expect_download() as pending:
                 page.locator('a[href*="/drilldown/download"]').click()
             records = list(csv.DictReader(io.StringIO(Path(pending.value.path()).read_text(encoding="utf-8"))))

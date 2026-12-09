@@ -80,7 +80,8 @@ document.addEventListener('DOMContentLoaded', function () {
         if (event.target === overlay) closeClearModal();
     });
 
-    form.addEventListener('submit', function () {
+    form.addEventListener('submit', function (event) {
+        if (!_guardAlarmSubmission(form, event)) return;
         const name = document.getElementById('clearUsername').value.trim();
         if (name) localStorage.setItem(ACK_USERNAME_KEY, name);
     });

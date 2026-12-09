@@ -151,3 +151,26 @@ def test_sync_writes_empty_list_when_no_vip_sites_match(app):
         svc.sync()
 
         assert cache_repo.written == []
+
+
+def test_vip_classification_ignores_surrounding_whitespace(app):
+    cache = FakeCacheRepo()
+    service = VipAlarmSyncService(
+        FakeApeAlarmRepo([_ape_alarm_row("VIP1"), _ape_alarm_row("VIP2")]),
+        cache,
+        FakeSiteRepo([{"standard_code": "VIP1", "site_strategic_type": " VIP "}]),
+        FakeVipSiteRepo([{"site_code": "VIP2", "site_strategic": " vViP "}]),
+    )
+    assert service.sync() == 2
+    assert {row["site_code"] for row in cache.written} == {"VIP1", "VIP2"}
+
+
+def test_cleared_alarm_removes_vip_row_on_next_successful_derivation(app):
+    alarms = FakeApeAlarmRepo([_ape_alarm_row("VIP1")])
+    cache = FakeCacheRepo()
+    service = VipAlarmSyncService(
+        alarms, cache, FakeSiteRepo([{"standard_code": "VIP1", "site_strategic_type": "vip"}])
+    )
+    assert service.sync() == 1 and len(cache.written) == 1
+    alarms._rows = []
+    assert service.sync() == 0 and cache.written == []

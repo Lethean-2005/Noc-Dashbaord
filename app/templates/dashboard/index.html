@@ -24,28 +24,18 @@
 {% block scripts %}
 <script src="{{ versioned_static('js/graph_cards.js') }}"></script>
 <script src="{{ versioned_static('js/performance.js') }}"></script>
+<script src="{{ versioned_static('js/dashboard-live.js') }}" defer></script>
 <script>
-    // Reload on the same clock-aligned schedule the background sync jobs
-    // use (00:00, 00:05, 00:10, ...) — next_refresh_seconds is computed
-    // server-side (seconds_until_next_aligned_time(), same helper every
-    // scheduler uses) so this can't drift from the actual data refresh
-    // cadence or depend on the browser's own clock being correct.
-    //
-    // Deferred while busy: a plain location.reload() would yank away
-    // whatever's open the instant the timer fires (a popup, an expanded
-    // filter dropdown, mid-typing). Once the aligned time arrives, poll
-    // every 5s and only reload once nothing's open — capped at
-    // MAX_DEFER_MS so leaving something open doesn't block the refresh
-    // forever and show stale data indefinitely.
+    // Refresh charts when idle; never discard an open form or typed draft.
+    // Live badge polling continues independently using its configured interval.
     var RELOAD_POLL_MS = 5000;
-    var MAX_DEFER_MS = 3 * 60 * 1000;
 
     function isUserBusy() {
         if (document.querySelector('.graph-row[aria-busy="true"], #performanceSection[aria-busy="true"]:not([data-lazy-url])')) return true;
         if (Array.prototype.some.call(document.querySelectorAll('.modal'), function (m) {
-            return m.style.display === 'block';
+            return m.style.display === 'block' || m.style.display === 'flex';
         })) return true;
-        if (document.querySelector('details.date-filter[open]')) return true;
+        if (document.querySelector('details[open]')) return true;
         var overlay = document.getElementById('confirmOverlay');
         if (overlay && !overlay.hidden) return true;
         var active = document.activeElement;
@@ -53,16 +43,16 @@
         return false;
     }
 
-    function reloadWhenIdle(deadline) {
-        if (!isUserBusy() || Date.now() >= deadline) {
+    function reloadWhenIdle() {
+        if (!document.hidden && !isUserBusy()) {
             location.reload();
             return;
         }
-        setTimeout(function () { reloadWhenIdle(deadline); }, RELOAD_POLL_MS);
+        setTimeout(reloadWhenIdle, RELOAD_POLL_MS);
     }
 
     setTimeout(function () {
-        reloadWhenIdle(Date.now() + MAX_DEFER_MS);
+        reloadWhenIdle();
     }, {{ next_refresh_seconds }} * 1000);
 </script>
 {% endblock %}

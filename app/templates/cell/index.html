@@ -1,0 +1,41 @@
+{% extends "layouts/base.html" %}
+{% block title %}Cell Performance{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ versioned_static('css/components/cell.css') }}">{% endblock %}
+{% block content %}
+<section class="cell-page">
+  <header class="cell-heading">
+  <div>
+  <h1>Cell Performance</h1>
+  <p>Hourly measurements across Huawei, Nokia and ZTE cells.</p>
+  </div>
+  <a class="btn-export cell-button" href="{{ url_for('cell.index', vendor=vendor, q=search, metric=kpi.key, status=status, **range_args) }}">Refresh</a>
+  </header>
+  {% include "cell/_filters.html" %}
+  {% include "cell/_snapshot.html" %}
+  <section class="cell-panel" aria-labelledby="cell-panel-title">
+  <h2 id="cell-panel-title">Poor performance functions <span>Click a card for details</span>
+  </h2>
+  <div class="cell-grid">
+  {% for card in cards %}<a class="cell-kpi" href="{{ url_for('cell.drilldown', metric=card.kpi.key, vendor=vendor, q=search, status='Poor', **range_args) }}">
+  <h3>{{ card.kpi.label }}</h3>
+  <div class="cell-count">
+  <strong aria-label="{{ card.counts.Poor ~ ' poor cells' if snapshot else 'No measurement' }}">{{ '{:,}'.format(card.counts.Poor) if snapshot else '—' }}</strong>
+  <span>of {{ '{:,}'.format(total) if snapshot else '—' }} cells</span>
+  </div>
+  <p>Target {{ card.kpi.target }}</p>
+  <small>{{ '{:,}'.format(card.counts['No data']) }} no data &middot; {{ '{:,}'.format(card.counts.Invalid) }} invalid</small>
+  <div class="cell-comparison {% if card.delta is not none and card.delta > 0 %}cell-worse{% elif card.delta is not none and card.delta < 0 %}cell-better{% endif %}">{% if card.delta is not none %}{{ '+' if card.delta>0 else '' }}{{ card.delta }} cells vs same hour last week{% else %}Week comparison unavailable{% endif %}</div>
+  </a>{% endfor %}
+  </div>
+  </section>
+  <details class="cell-notes">
+  <summary>Measurement rules and coverage</summary>
+  <p>Targets and hourly counter formulas follow your existing Grafana panel. Counts represent distinct vendor/cell pairs in the selected snapshot, with no fixed cell limit. A completed hour means the clock hour has ended; upstream counters may still arrive late and are refreshed by the worker.</p>
+  <p>The latest shared hour across all three vendors is used. Missing values and values outside the valid range are excluded from Normal and Poor. Rate values must be between 0% and 100%; throughput must be nonnegative. Nokia PRB uses the maximum hourly counter divided by 10. ZTE availability uses hourly duration counters.</p>
+  <p>Comparison uses the exact same hour seven days earlier when a saved snapshot exists; coverage can change. Max RRC Connected UE and Total Data Volume are monitoring metrics and are not poor-performance cards.</p>
+  </details>
+</section>
+{% endblock %}
+
+{% block scripts %}<script src="{{ versioned_static('js/cell-filters.js') }}" defer></script><script src="{{ versioned_static('js/cell.js') }}" defer>
+  </script>{% endblock %}

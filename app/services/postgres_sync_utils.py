@@ -11,7 +11,7 @@ import time
 from datetime import timezone
 from zoneinfo import ZoneInfo
 
-from flask import current_app
+from flask import current_app, has_app_context
 
 from app.utils.logger import get_logger
 
@@ -19,6 +19,13 @@ logger = get_logger(__name__)
 
 FETCH_MAX_ATTEMPTS = 6
 FETCH_MAX_RETRY_DELAY_SECONDS = 30
+
+
+def _permanent_source_error(error):
+    """Postgres error classes that a repeated identical SELECT cannot repair."""
+    original = getattr(error, "orig", error)
+    state = getattr(original, "pgcode", None) or getattr(original, "sqlstate", None)
+    return bool(state and str(state)[:2] in {"0A", "22", "28", "3D", "3F", "42"})
 
 
 def retry_fetch(
@@ -37,16 +44,37 @@ def retry_fetch(
     attempt, a "sync succeeded on attempt N/M, got R row(s) in X.XXs" info
     line on success — timed from the first attempt, so it reflects the
     full retry cost, not just the winning call — and an error once every
-    attempt is exhausted."""
+    attempt is exhausted. Permanent SQL errors stop immediately. The elapsed
+    retry budget prevents new attempts but cannot interrupt an in-flight query;
+    the database statement timeout remains its separate limit."""
+    budget = (current_app.config.get("DB_SYNC_RETRY_BUDGET_SECONDS", 120)
+              if has_app_context() else 120)
+    if max_attempts < 1 or max_delay_seconds < 0 or budget <= 0:
+        raise ValueError("Source retry settings must have a positive attempt count and budget")
     start = time.monotonic()
     last_error = None
     for attempt in range(1, max_attempts + 1):
+        if attempt > 1 and time.monotonic() - start >= budget:
+            logger.error("Postgres %s sync retry budget exhausted before attempt %s", label, attempt)
+            return None
         try:
             result = fetch_fn()
         except Exception as e:
             last_error = e
+            if _permanent_source_error(e):
+                logger.error("Postgres %s sync has a non-retryable source error (%s)",
+                             label, type(e).__name__)
+                return None
+            remaining = budget - (time.monotonic() - start)
+            if remaining <= 0:
+                logger.error("Postgres %s sync retry budget exhausted after %s attempt(s)",
+                             label, attempt)
+                return None
             if attempt < max_attempts:
                 wait = min(2**attempt, max_delay_seconds)
+                if wait >= remaining:
+                    logger.error("Postgres %s sync has no time left for another retry", label)
+                    return None
                 logger.warning(
                     f"Postgres {label} sync attempt {attempt}/{max_attempts} failed, "
                     f"retrying in {wait}s: {e}"

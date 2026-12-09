@@ -17,6 +17,8 @@ start() is called once from app/__init__.py::create_app(). See
 scheduler_utils.py for the shared loop/guard logic.
 """
 
+from app.services.sync_status import total_synced_rows
+from app.services.vip.vip_alarm_sync_service import VipAlarmSyncService
 from app.services.ape_alarm.ape_alarm_sync_service import ApeAlarmSyncService
 from app.services.scheduler_utils import seconds_until_next_aligned_time, start_singleton_loop
 
@@ -37,7 +39,12 @@ def start(app, interval_seconds):
     def _work():
         result = service.sync()
         last_ok["value"] = result is not None
-        return result
+        results = {"ape_alarm_cache": result}
+        if result is not None:
+            # Fresh repositories read the alarm commit immediately, without a
+            # 15-second memoized copy from an earlier derivation.
+            results["vip_alarm_cache"] = VipAlarmSyncService().sync()
+        return total_synced_rows(results)
 
     def _next_delay():
         if last_ok["value"]:

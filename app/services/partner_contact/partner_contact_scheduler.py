@@ -7,6 +7,7 @@ start() is called once from app/__init__.py::create_app(). See
 scheduler_utils.py for the shared loop/guard logic.
 """
 
+from app.services.sync_status import total_synced_rows
 from app.services.partner_contact.partner_contact_sync_service import (
     PartnerContactSyncService,
 )
@@ -32,7 +33,7 @@ def start(app, interval_seconds):
     tz_name = app.config["TIMEZONE"]
 
     def _work():
-        return service.sync()
+        return total_synced_rows({"partner_contact_cache": service.sync()})
 
     start_singleton_loop(
         app,

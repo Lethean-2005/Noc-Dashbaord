@@ -1,0 +1,66 @@
+{% extends "layouts/base.html" %}
+{% block title %}{{ kpi.label }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ versioned_static('css/components/cell.css') }}">
+{% endblock %}
+{% block content %}
+<section class="cell-page cell-drilldown-page">
+  <header class="cell-heading">
+    <div>
+      <h1>{{ kpi.label }}</h1>
+      <p>Cell performance drilldown</p>
+    </div>
+    <a class="btn-export cell-button" href="{{ url_for('cell.index', vendor=vendor, q=search, **range_args) }}">
+      <i class="ti ti-arrow-left" aria-hidden="true"></i>Back to cells
+    </a>
+  </header>
+  {% include "cell/_filters.html" %}
+  {% include "cell/_snapshot.html" %}
+  <section class="cell-detail" id="cell-details">
+  <div class="cell-detail-heading">
+  <div>
+  <h2>{{ status }} cells</h2>
+  <p>Target {{ kpi.target }} &middot; {{ status }} measurements</p>
+  </div>
+  <div class="cell-detail-actions">
+  <span class="cell-record-count">{{ '{:,}'.format(rows|length) }} records</span>
+  <a class="btn-export cell-button" href="{{ url_for('cell.export', metric=kpi.key, vendor=vendor, q=search, status=status, **range_args) }}">
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>
+  </svg>Export CSV</a>
+  </div>
+  </div>
+  <nav class="cell-status" aria-label="Measurement status">{% for s in ('Poor','Normal','No data','Invalid','All') %}<a {% if s==status %}aria-current="page"{% endif %} href="{{ url_for('cell.drilldown', metric=kpi.key, vendor=vendor, q=search, status=s, **range_args) }}">{{ s }}</a>{% endfor %}</nav>
+  <div class="alarm-table-wrap drilldown-table-wrap cell-table-scroll" tabindex="0" aria-label="Cell measurements">
+  <table class="alarm-table cell-table">
+  <thead>
+  <tr>
+  <th>Vendor</th>
+  <th>Site code</th>
+  <th>Cell</th>
+  <th>Measured value</th>
+  <th>Status</th>
+  </tr>
+  </thead>
+  <tbody>{% if not table_rows %}{% for row in rows %}<tr>
+  <td>{{ row.vendor }}</td>
+  <td>{{ row.site_code or '—' }}</td>
+  <td>{{ row.cell_name }}</td>
+  <td>{{ ('%.2f'|format(row[kpi.key]) ~ ' ' ~ kpi.unit) if row[kpi.key] is not none else '—' }}</td>
+  <td>
+  <span class="status-badge cell-status-{{ row.status|lower|replace(' ', '-') }}">{{ row.status }}</span>
+  </td>
+  </tr>{% else %}<tr>
+  <td colspan="5">{{ 'No matching cells for these filters.' if snapshot else 'Waiting for the first successful snapshot.' }}</td>
+  </tr>{% endfor %}{% endif %}</tbody>
+  </table>
+  </div>{% if table_rows %}<script type="application/json" id="cell-rows">{{ table_rows|tojson }}</script>
+  <noscript>
+  <p>Enable JavaScript to scroll these measurements, or export all matching rows as CSV.</p>
+  </noscript>{% endif %}</section>
+
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ versioned_static('js/cell-filters.js') }}" defer></script><script src="{{ versioned_static('js/cell.js') }}" defer></script>
+{% endblock %}

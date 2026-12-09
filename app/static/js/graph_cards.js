@@ -11,7 +11,7 @@
     function swapGraphRow(search) {
         window.NocDashboardFragments.replace({
             selector: '.graph-row', url: '/graph-cards' + search,
-            search: search, replaceRoot: true
+            search: search, replaceRoot: true, debounceMs: 150
         });
     }
 
@@ -84,17 +84,13 @@
             if (!body) return;
             modal.dataset.loading = '1';
             body.textContent = 'Loading incident details...';
-            fetch('/volume-day-popup/' + dayIndex + location.search)
-                .then((res) => {
-                    if (!res.ok) throw new Error('Unable to load incident details. Close and reopen to retry.');
-                    return res.text();
-                })
+            window.NocDashboardFragments.fetchText('/volume-day-popup/' + dayIndex + location.search)
                 .then((html) => {
                     if (!modal.isConnected) return;
                     body.innerHTML = html;
                     modal.dataset.loaded = '1';
                 }).catch((error) => {
-                    if (modal.isConnected) body.textContent = error.message;
+                    if (modal.isConnected) body.textContent = error.message + ' Close and reopen to retry.';
                 }).finally(() => { delete modal.dataset.loading; });
             return;
         }
@@ -120,12 +116,9 @@
                 const content = modal.querySelector('[data-worklog-content]');
                 if (content && !content.dataset.loaded && !content.dataset.loading) {
                     content.dataset.loading = 'true'; content.textContent = 'Loading worklog entries...';
-                    fetch(content.dataset.url).then(function (response) {
-                        if (!response.ok) throw new Error('Unable to load worklog. Close and reopen to retry.');
-                        return response.text();
-                    }).then(function (html) {
+                    window.NocDashboardFragments.fetchText(content.dataset.url).then(function (html) {
                         if (content.isConnected) { content.innerHTML = html; content.dataset.loaded = 'true'; }
-                    }).catch(function (error) { content.textContent = error.message; })
+                    }).catch(function (error) { content.textContent = error.message + ' Close and reopen to retry.'; })
                       .finally(function () { delete content.dataset.loading; });
                 }
             }

@@ -185,6 +185,8 @@ def save():
 
     if report_id:
         if not incident_report_service.update_report(report_id, fields):
+            if incident_report_service.get_report(report_id) is not None:
+                abort(409, description="This report changed while saving. Reload before editing it.")
             abort(404)
     else:
         report_id = incident_report_service.create_report(fields)

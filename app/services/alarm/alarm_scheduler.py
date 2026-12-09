@@ -31,7 +31,7 @@ def start(app, interval_seconds):
     tz_name = app.config["TIMEZONE"]
 
     def _work():
-        return service.sync_all()
+        return service.sync_all(strict=True)
 
     # first_run_delay applies the same offset to the first run too, not
     # just later cycles — see site_scheduler.py's start() for why.

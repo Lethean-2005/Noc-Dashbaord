@@ -1,0 +1,71 @@
+{
+  "environment": "staging",
+  "base_url": "http://staging-server:5000",
+  "safety": {
+    "databases_isolated": false,
+    "allowed_hosts": [
+      "staging-server"
+    ],
+    "production_hosts": [
+      "172.16.8.145",
+      "172.16.101.185"
+    ]
+  },
+  "poll_seconds": 10,
+  "p95_ms": 500,
+  "error_rate": 0.01,
+  "normal_users": 20,
+  "peak_users": 100,
+  "endpoints": [
+    {
+      "name": "summary",
+      "path": "/dashboard/live-badges",
+      "marker": "data-badge-key",
+      "poll": true
+    },
+    {
+      "name": "active_alarms",
+      "path": "/drilldown?scope=IP%20Telcotech%2FCellcard&type=CRC&label=CRC&title=CRC",
+      "marker": "records",
+      "poll": true
+    },
+    {
+      "name": "dashboard",
+      "path": "/",
+      "marker": "Overall Dashboard",
+      "poll": false
+    }
+  ],
+  "postgres": {
+    "expected_host": "staging-db",
+    "expected_database": "noc_staging",
+    "dsn_env": "NOC_PERF_PG_DSN"
+  },
+  "mssql": {
+    "expected_host": "staging-mssql",
+    "expected_database": "noc_staging",
+    "required_database_marker": "staging",
+    "defaults": {
+      "noc.TBL_POP": {},
+      "noc.TBL_ISPDEV": {},
+      "noc.TBL_PPD": {}
+    }
+  },
+  "queries": [
+    {
+      "domain": "ape_alarm",
+      "name": "ape_alarm",
+      "parameters": {}
+    },
+    {
+      "domain": "incident_by_status",
+      "name": "incident_by_status",
+      "parameters": {}
+    },
+    {
+      "domain": "inc_wo_by_status",
+      "name": "inc_wo_by_status",
+      "parameters": {}
+    }
+  ]
+}

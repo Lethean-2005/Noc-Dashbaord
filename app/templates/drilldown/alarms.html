@@ -129,6 +129,9 @@
 {% if row_cap_notice %}
 <div class="row-cap-notice">{{ row_cap_notice }} Export still downloads every row.</div>
 {% endif %}
+{% if source == 'isp_pop' %}
+<p class="table-scope-note">POP totals add recorded values from distinct active device IPs in each POP. Missing entries are excluded; &mdash; means no total is available. An alarm alone does not confirm a whole-POP outage.</p>
+{% endif %}
 <div class="alarm-table-wrap drilldown-table-wrap">
     <table class="alarm-table{{ ' alarm-table-congestion' if congestion_interface_summary else '' }}">
         <thead>
@@ -137,6 +140,8 @@
                 <th>TT/INC-WOID</th>
                 <th>POP Name</th>
                 <th>POP Code</th>
+                <th class="right">Subscribers</th>
+                <th class="right">Enterprise</th>
                 <th>Owner</th>
                 <th>Device</th>
                 <th>IP</th>
@@ -150,6 +155,8 @@
                 {% elif source == 'tct' %}
                 <th>POP Name</th>
                 <th>POP Code</th>
+                <th class="right">Subscribers</th>
+                <th class="right">Enterprise</th>
                 <th>Owner</th>
                 <th>Device</th>
                 <th>IP</th>
@@ -194,6 +201,8 @@
                 <th>TT/INC-WOID</th>
                 <th>POP Name</th>
                 <th>POP Code</th>
+                <th class="right">Subscribers</th>
+                <th class="right">Enterprise</th>
                 <th>Owner</th>
                 <th>Device</th>
                 <th>IP</th>
@@ -215,6 +224,7 @@
                 <td>{{ row.rtid }}</td>
                 <td>{{ row.pop_name }}</td>
                 <td>{{ row.pop_code }}</td>
+                {% include "drilldown/_subscriber_enterprise_cells.html" %}
                 <td>{% include "drilldown/_pop_owner_cell.html" %}</td>
                 <td>{{ row.device_name }}</td>
                 <td>{{ row.ip_address }}</td>
@@ -228,6 +238,7 @@
                 {% elif source == 'tct' %}
                 <td>{{ row.pop_name }}</td>
                 <td>{{ row.pop_code }}</td>
+                {% include "drilldown/_subscriber_enterprise_cells.html" %}
                 <td>{% include "drilldown/_pop_owner_cell.html" %}</td>
                 <td>{{ row.device_name }}</td>
                 <td>{{ row.ip_address }}</td>
@@ -276,6 +287,7 @@
                 <td>{{ row.rtid }}</td>
                 <td>{{ row.pop_name }}</td>
                 <td>{{ row.pop_code }}</td>
+                {% include "drilldown/_subscriber_enterprise_cells.html" %}
                 <td>{% include "drilldown/_pop_owner_cell.html" %}</td>
                 <td>{{ row.device_name }}</td>
                 <td>{{ row.ip_address }}</td>
@@ -290,8 +302,8 @@
                 {% endif %}
             </tr>
             {% else %}
-            {% set _colspan_by_source = {'eze': 13, 'tct': 13, 'congestion_history': 15 if congestion_events else 11, 'it_node': 12} %}
-            <tr class="empty-row"><td colspan="{{ _colspan_by_source.get(source, 14) }}">{% with %}{% set empty_message %}{% if source == 'congestion_history' %}No matching congestion records for this view.{% else %}No active alarms for {{ scope }}{% endif %}{% endset %}{% include "layouts/table_empty_state.html" %}{% endwith %}</td></tr>
+            {% set _colspan_by_source = {'eze': 15, 'tct': 15, 'congestion_history': 15 if congestion_events else 11, 'it_node': 12} %}
+            <tr class="empty-row"><td colspan="{{ _colspan_by_source.get(source, 16) }}">{% with %}{% set empty_message %}{% if source == 'congestion_history' %}No matching congestion records for this view.{% else %}No active alarms for {{ scope }}{% endif %}{% endset %}{% include "layouts/table_empty_state.html" %}{% endwith %}</td></tr>
             {% endfor %}
         </tbody>
     </table>

@@ -75,3 +75,39 @@ notification pending for the next scheduled check; suspected cause and comments 
 The message keeps the actual restoration time even when it is sent later after details are completed.
 Already recorded replies are not resent or amended automatically. A webhook acceptance still does
 not prove that all Power Automate actions completed; review failed flow runs before retrying.
+
+
+## Dashboard shutdown and version handoff
+
+The dashboard launcher requests graceful worker shutdown first and waits up to 90 seconds.
+If jobs remain blocked, Windows shutdown falls back to terminating only the verified worker:
+the lock-owner PID, exact command line and process creation time must still match, and a
+held process handle prevents a reused PID from targeting another process. A replacement
+starts only after the scheduler port is free. Unknown processes and legacy embedded
+schedulers still require manual intervention. Ctrl+C shutdown leaves workers from other
+project folders alone. Run the new scripts/start_dashboard.bat (or recreate its shortcut).
+The standalone worker.py --stop command remains graceful only.
+
+Forced termination interrupts in-flight sync or notification delivery. Saved files and
+notification history are retained, but a remote notification accepted just before shutdown
+may not yet have a recorded acknowledgement; review delivery before retrying manually.
+This fallback recovers a blocked process; it does not establish the database hang's cause.
+
+
+## Health and bounded source waits
+
+Worker status distinguishes process_healthy (fresh heartbeat and live job threads) from
+healthy (also no recorded job errors or overdue running jobs). stalled_jobs names jobs
+whose current run exceeds max(WORKER_JOB_STALL_MIN_SECONDS, 3 x interval_seconds).
+The minimum defaults to 300 seconds. This is a monitoring budget, not a thread-killing
+timeout. It does not automatically interrupt or restart a job while the dashboard is open.
+Startup can accept a live worker that is retrying a temporary source failure. A verified
+stalled current worker is not silently reused during a subsequent launcher handoff.
+
+PostgreSQL connections use DB_CONNECT_TIMEOUT_SECONDS=10 and
+DB_STATEMENT_TIMEOUT_SECONDS=300 by default, with TCP keepalives enabled. The server
+cancels a statement exceeding its budget, allowing existing error handling to preserve
+the previous cache and report a failure. The dedicated incident notification query has
+its own narrower 30-second statement budget. An operating-system or driver failure may
+still require investigation; these bounds do not prove the cause of the prior VM hang.
+These settings require process restart; private .env and stored data are preserved.
